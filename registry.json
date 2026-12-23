@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "playground",
+      "name": "Google Playground Provider",
+      "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via direct Chrome CDP iframeBridge RPC or upstream HTTP bridge.",
+      "author": "himitsu123061",
+      "version": "1.0.0",
+      "repository": "https://github.com/himitsu123061/cpa-plugin-playground",
+      "homepage": "https://github.com/himitsu123061/cpa-plugin-playground",
+      "license": "MIT",
+      "tags": [
+        "Provider",
+        "Gemini",
+        "Playground"
+      ],
+      "locales": {
+        "zh-CN": {
+          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件，支持纯 Go 直连 Chrome CDP（免 Python）或 HTTP 转发模式，内置自适应防拒答包装与配额查询。"
+        }
+      }
+    }
+  ]
+}
