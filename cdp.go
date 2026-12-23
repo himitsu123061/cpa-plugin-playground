@@ -667,15 +667,10 @@ func (e *playgroundEngine) ProbeAccount(ctx context.Context, cdpURL string) (*ac
 	return &out, nil
 }
 
-func (e *playgroundEngine) GetQuota(ctx context.Context, cfg pluginConfig) ([]byte, error) {
-	candidates := globalAccounts.ActiveCandidates(cfg)
-	cdpURL := cfg.CDPURL
-	if len(candidates) > 0 {
-		cdpURL = candidates[0].CDPURL
-	}
+func (e *playgroundEngine) GetQuotaForAccount(ctx context.Context, acc playgroundAccount) ([]byte, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	conn, ctxID, err := e.openGamegenContext(ctx, cdpURL)
+	conn, ctxID, err := e.openGamegenContext(ctx, acc.CDPURL)
 	if err != nil {
 		return nil, err
 	}
@@ -698,19 +693,45 @@ func (e *playgroundEngine) GetQuota(ctx context.Context, cfg pluginConfig) ([]by
 			window.parent.postMessage({ messageId, type, payload }, 'https://playground.google');
 		});
 		const data = await callRpc('GetG1UserInfoUi', {});
-		return { ok: true, data };
+		return data;
 	})()`
 
 	val, err := e.evalJSON(ctx, conn, ctxID, js)
 	if err != nil {
 		return nil, err
 	}
-	return val, nil
+	accName := acc.Label
+	if acc.GamerTag != "" {
+		accName = acc.GamerTag
+	}
+	return json.Marshal(map[string]any{
+		"ok":        true,
+		"account":   accName,
+		"auth_type": authTypeCDP,
+		"data":      json.RawMessage(val),
+	})
+}
+
+func (e *playgroundEngine) GetQuota(ctx context.Context, cfg pluginConfig) ([]byte, error) {
+	candidates := globalAccounts.ActiveCandidates(cfg, "")
+	for _, cand := range candidates {
+		if cand.AuthType == authTypeCDP && cand.CDPURL != "" {
+			return e.GetQuotaForAccount(ctx, cand)
+		}
+	}
+	return e.GetQuotaForAccount(ctx, playgroundAccount{
+		ID:       "fallback",
+		Label:    "Config CDP",
+		AuthType: authTypeCDP,
+		CDPURL:   cfg.CDPURL,
+	})
 }
 
 type cdpTurnResult struct {
 	OK          bool   `json:"ok"`
 	Account     string `json:"account,omitempty"`
+	AccountID   string `json:"account_id,omitempty"`
+	AuthType    string `json:"auth_type,omitempty"`
 	GameID      string `json:"game_id"`
 	RequestID   string `json:"request_id"`
 	Content     string `json:"content"`
@@ -938,7 +959,7 @@ func (e *playgroundEngine) dispatchTurn(
 	return &out, nil
 }
 
-func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName string, chatReq openAIChatRequest) (*cdpTurnResult, error) {
+func (e *playgroundEngine) ChatWithAccount(ctx context.Context, cfg pluginConfig, activeAcc playgroundAccount, modelName string, chatReq openAIChatRequest) (*cdpTurnResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -951,12 +972,12 @@ func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName
 		templateName = "casual"
 	}
 
-	// Resolve existing gameId if multi-turn continuation
+	// Resolve existing gameId if multi-turn continuation (scoped per account ID)
 	gameID := strings.TrimSpace(chatReq.GameID)
 	isFollowup := gameID != ""
 	if !isFollowup && !chatReq.NewSession {
 		if pKey := conversationPrefixKey(chatReq.Messages); pKey != "" {
-			if existing, found := e.sessionMap[pKey]; found {
+			if existing, found := e.sessionMap[activeAcc.ID+":"+pKey]; found {
 				gameID = existing
 				isFollowup = true
 			}
@@ -972,27 +993,9 @@ func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName
 		return nil, &statusError{Code: "invalid_request", Msg: "empty prompt", Status: 400}
 	}
 
-	candidates := globalAccounts.ActiveCandidates(cfg)
-	if len(candidates) == 0 {
-		return nil, &statusError{Code: "no_account", Msg: "没有可用的 Playground 账号，请在 ECPA 左侧「Google Playground」面板一键启动 Chrome 登录", Status: 503}
-	}
-
-	var conn *cdpConn
-	var ctxID int64
-	var activeAcc playgroundAccount
-	var lastConnErr error
-	for _, cand := range candidates {
-		c, id, cerr := e.openGamegenContext(ctx, cand.CDPURL)
-		if cerr == nil {
-			conn = c
-			ctxID = id
-			activeAcc = cand
-			break
-		}
-		lastConnErr = cerr
-	}
-	if conn == nil {
-		return nil, &statusError{Code: "cdp_error", Msg: lastConnErr.Error(), Status: 503}
+	conn, ctxID, cerr := e.openGamegenContext(ctx, activeAcc.CDPURL)
+	if cerr != nil {
+		return nil, &statusError{Code: "cdp_error", Msg: cerr.Error(), Status: 503}
 	}
 	defer conn.Close()
 
@@ -1004,12 +1007,17 @@ func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName
 	if activeAcc.GamerTag != "" {
 		res.Account = activeAcc.GamerTag
 	}
+	res.AccountID = activeAcc.ID
+	res.AuthType = authTypeCDP
 
 	// Auto-retry once on boilerplate 2D-game guardrail refusal
 	if res.OK && cfg.AutoGameFraming && cfg.AutoRetryRefusal && isGuardrailRefusal(res.Content) {
 		strongPrompt := compilePrompt(chatReq.Messages, false, true, true)
 		retryRes, retryErr := e.dispatchTurn(ctx, conn, ctxID, "", strongPrompt, modelEnum, templateName, chatReq.BuildConfirmed, chatReq.SkipBrainstorm, cfg.TimeoutSeconds)
 		if retryErr == nil && retryRes.OK && !isGuardrailRefusal(retryRes.Content) {
+			retryRes.Account = res.Account
+			retryRes.AccountID = res.AccountID
+			retryRes.AuthType = authTypeCDP
 			res = retryRes
 		}
 	}
@@ -1027,7 +1035,7 @@ func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName
 		if cfg.ReuseSingleGameID && e.sharedGameID == "" {
 			e.sharedGameID = res.GameID
 		}
-		fullKey := hashMessages(chatReq.Messages, res.Content)
+		fullKey := activeAcc.ID + ":" + hashMessages(chatReq.Messages, res.Content)
 		e.sessionMap[fullKey] = res.GameID
 		if len(e.sessionMap) > 200 {
 			for k := range e.sessionMap {
@@ -1039,26 +1047,35 @@ func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName
 	return res, nil
 }
 
+func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName string, chatReq openAIChatRequest) (*cdpTurnResult, error) {
+	candidates := globalAccounts.ActiveCandidates(cfg, "")
+	var cdpCandidates []playgroundAccount
+	for _, c := range candidates {
+		if c.AuthType == authTypeCDP && c.CDPURL != "" {
+			cdpCandidates = append(cdpCandidates, c)
+		}
+	}
+	if len(cdpCandidates) == 0 {
+		return nil, &statusError{Code: "no_account", Msg: "没有可用的 CDP 账号，请在 ECPA 左侧「Google Playground」面板添加账号", Status: 503}
+	}
+	var lastErr error
+	for _, cand := range cdpCandidates {
+		res, err := e.ChatWithAccount(ctx, cfg, cand, modelName, chatReq)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
+
 func randomCompletionID() string {
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	return "chatcmpl-" + hex.EncodeToString(b[:])
 }
 
-func executeViaCDP(ctx context.Context, cfg pluginConfig, modelName string, rawBody []byte, stream bool) ([]byte, error) {
-	var chatReq openAIChatRequest
-	if err := json.Unmarshal(rawBody, &chatReq); err != nil {
-		return nil, &statusError{Code: "invalid_request", Msg: "invalid OpenAI chat JSON: " + err.Error(), Status: 400}
-	}
-	if len(chatReq.Messages) == 0 {
-		return nil, &statusError{Code: "invalid_request", Msg: "messages must be non-empty", Status: 400}
-	}
-
-	res, err := globalEngine.Chat(ctx, cfg, modelName, chatReq)
-	if err != nil {
-		return nil, err
-	}
-
+func encodeOpenAIResponse(modelName string, res *cdpTurnResult, stream bool) ([]byte, error) {
 	cmplID := randomCompletionID()
 	created := time.Now().Unix()
 
@@ -1134,4 +1151,20 @@ func executeViaCDP(ctx context.Context, cfg pluginConfig, modelName string, rawB
 			"X-Playground-Model": []string{res.ServedModel},
 		},
 	})
+}
+
+func executeViaCDP(ctx context.Context, cfg pluginConfig, modelName string, rawBody []byte, stream bool) ([]byte, error) {
+	var chatReq openAIChatRequest
+	if err := json.Unmarshal(rawBody, &chatReq); err != nil {
+		return nil, &statusError{Code: "invalid_request", Msg: "invalid OpenAI chat JSON: " + err.Error(), Status: 400}
+	}
+	if len(chatReq.Messages) == 0 {
+		return nil, &statusError{Code: "invalid_request", Msg: "messages must be non-empty", Status: 400}
+	}
+
+	res, err := globalEngine.Chat(ctx, cfg, modelName, chatReq)
+	if err != nil {
+		return nil, err
+	}
+	return encodeOpenAIResponse(modelName, res, stream)
 }

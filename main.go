@@ -79,7 +79,7 @@ const (
 	pluginIdentifier        = "playground"
 )
 
-var pluginVersion = "1.1.0"
+var pluginVersion = "2.0.0"
 
 // ---------------------------------------------------------------------------
 // Wire envelopes & CPA plugin ABI structs
@@ -238,8 +238,9 @@ type managementHandleResponse struct {
 
 type pluginConfig struct {
 	Enabled           bool   `yaml:"enabled"`
-	Mode              string `yaml:"mode"`               // "cdp" (default) or "http"
-	CDPURL            string `yaml:"cdp_url"`            // default: http://127.0.0.1:9222
+	Mode              string `yaml:"mode"`               // "direct" (default), "cdp", or "http"
+	ProxyURL          string `yaml:"proxy_url"`          // optional default HTTP/SOCKS5 proxy for direct HTTP mode
+	CDPURL            string `yaml:"cdp_url"`            // default: http://127.0.0.1:9222 (used in cdp mode)
 	UpstreamURL       string `yaml:"upstream_url"`       // default: http://127.0.0.1:8765 (used in http mode)
 	UpstreamAPIKey    string `yaml:"upstream_api_key"`   // optional Bearer key for http mode
 	AutoGameFraming   bool   `yaml:"auto_game_framing"`  // default: true
@@ -253,7 +254,7 @@ var currentConfig atomic.Value
 func defaultPluginConfig() pluginConfig {
 	return pluginConfig{
 		Enabled:          true,
-		Mode:             "cdp",
+		Mode:             "direct",
 		CDPURL:           "http://127.0.0.1:9222",
 		UpstreamURL:      "http://127.0.0.1:8765",
 		AutoGameFraming:  true,
@@ -282,9 +283,10 @@ func configureFromRaw(request []byte) error {
 		}
 	}
 	cfg.Mode = strings.ToLower(strings.TrimSpace(cfg.Mode))
-	if cfg.Mode != "cdp" && cfg.Mode != "http" {
-		cfg.Mode = "cdp"
+	if cfg.Mode != "direct" && cfg.Mode != "cdp" && cfg.Mode != "http" {
+		cfg.Mode = "direct"
 	}
+	cfg.ProxyURL = strings.TrimSpace(cfg.ProxyURL)
 	cfg.CDPURL = strings.TrimRight(strings.TrimSpace(cfg.CDPURL), "/")
 	if cfg.CDPURL == "" {
 		cfg.CDPURL = "http://127.0.0.1:9222"
@@ -364,6 +366,7 @@ func cliproxyPluginFree(ptr unsafe.Pointer, _ C.size_t) {
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
 	globalEngine.Reset()
+	globalBoqEngine.Reset()
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +382,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		return okEnvelope(buildRegistration())
 	case "plugin.shutdown":
 		globalEngine.Reset()
+		globalBoqEngine.Reset()
 		return okEnvelope(map[string]bool{"ok": true})
 	case "model.register", "model.static":
 		return okEnvelope(buildModelList())
@@ -402,10 +406,12 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			Routes: []managementRoute{
 				{Method: "GET", Path: "/v0/management/plugins/playground/status", Description: "Show Playground bridge status, config, and accounts."},
 				{Method: "GET", Path: "/v0/management/plugins/playground/quota", Description: "Query live Google Playground weekly quota usage."},
-				{Method: "GET", Path: "/v0/management/plugins/playground/accounts", Description: "List configured Playground accounts."},
-				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/login-browser", Description: "Launch isolated Chrome window to sign in to Google Playground."},
-				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/relaunch", Description: "Relaunch a managed persistent Chrome profile window."},
-				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/add", Description: "Add an existing Chrome CDP URL manually."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/accounts", Description: "List configured Playground accounts (cookies masked)."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/open-default-browser", Description: "Open https://playground.google/create?engine=playground in OS default browser."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/import-cookie", Description: "Import and verify Google cookies (cURL/Header/JSON/StorageState/Netscape/Token)."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/login-browser", Description: "Launch isolated Chrome window to sign in to Google Playground (legacy CDP)."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/relaunch", Description: "Relaunch a managed persistent Chrome profile window (legacy CDP)."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/add", Description: "Add an existing Chrome CDP URL manually (legacy CDP)."},
 				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/refresh", Description: "Probe login status and weekly quota for accounts."},
 				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/toggle", Description: "Enable or disable a Playground account."},
 				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/delete", Description: "Remove a Playground account."},
@@ -415,7 +421,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 				{
 					Path:        "/panel",
 					Menu:        "Google Playground",
-					Description: "Google Playground 一键 Chrome 登录、多账号轮询与实时周配额面板",
+					Description: "Google Playground 纯 HTTP 协议直连、默认浏览器一键授权、多账号轮询与实时周配额面板",
 				},
 			},
 		})
@@ -438,13 +444,18 @@ func buildRegistration() registerResponse {
 				{
 					Name:        "mode",
 					Type:        "enum",
-					EnumValues:  []string{"cdp", "http"},
-					Description: "Execution mode: 'cdp' connects directly to Chrome CDP (no Python needed); 'http' forwards to an upstream playground2api server.",
+					EnumValues:  []string{"direct", "cdp", "http"},
+					Description: "Execution mode: 'direct' (default) uses pure Go HTTP batchexecute with imported cookies (no browser needed); 'cdp' connects to Chrome CDP; 'http' forwards to an upstream playground2api server.",
+				},
+				{
+					Name:        "proxy_url",
+					Type:        "string",
+					Description: "Optional default HTTP/SOCKS5 proxy URL for direct HTTP mode (e.g. http://127.0.0.1:7890).",
 				},
 				{
 					Name:        "cdp_url",
 					Type:        "string",
-					Description: "Chrome remote debugging URL for cdp mode (default: http://127.0.0.1:9222).",
+					Description: "Chrome remote debugging URL for legacy cdp mode (default: http://127.0.0.1:9222).",
 				},
 				{
 					Name:        "upstream_url",
@@ -584,7 +595,81 @@ func handleExecute(request []byte, stream bool) ([]byte, error) {
 	if cfg.Mode == "http" {
 		return executeViaHTTP(ctx, cfg, modelName, rawBody, stream)
 	}
-	return executeViaCDP(ctx, cfg, modelName, rawBody, stream)
+	return executeUnified(ctx, cfg, modelName, rawBody, stream)
+}
+
+func dispatchChatUnified(ctx context.Context, cfg pluginConfig, modelName string, chatReq openAIChatRequest, preferredAccountID string) (*cdpTurnResult, error) {
+	candidates := globalAccounts.ActiveCandidates(cfg, preferredAccountID)
+	if len(candidates) == 0 {
+		if preferredAccountID != "" {
+			return nil, &statusError{Code: "account_not_found", Msg: "未找到指定账号: " + preferredAccountID, Status: 404}
+		}
+		return nil, &statusError{
+			Code:   "no_account",
+			Msg:    "没有可用的 Playground 账号，请在 ECPA 左侧「Google Playground」面板导入 Cookie（或配置 CDP 账号）",
+			Status: 503,
+		}
+	}
+
+	var lastErr error
+	for _, acc := range candidates {
+		var res *cdpTurnResult
+		var err error
+		if acc.AuthType == authTypeCookie {
+			res, err = globalBoqEngine.Chat(ctx, cfg, acc, modelName, chatReq)
+		} else {
+			res, err = globalEngine.ChatWithAccount(ctx, cfg, acc, modelName, chatReq)
+		}
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		// If explicitly targeting one account, do not fall through.
+		if preferredAccountID != "" {
+			break
+		}
+	}
+	return nil, lastErr
+}
+
+func executeUnified(ctx context.Context, cfg pluginConfig, modelName string, rawBody []byte, stream bool) ([]byte, error) {
+	var chatReq openAIChatRequest
+	if err := json.Unmarshal(rawBody, &chatReq); err != nil {
+		return nil, &statusError{Code: "invalid_request", Msg: "invalid OpenAI chat JSON: " + err.Error(), Status: 400}
+	}
+	if len(chatReq.Messages) == 0 {
+		return nil, &statusError{Code: "invalid_request", Msg: "messages must be non-empty", Status: 400}
+	}
+	res, err := dispatchChatUnified(ctx, cfg, modelName, chatReq, "")
+	if err != nil {
+		return nil, err
+	}
+	return encodeOpenAIResponse(modelName, res, stream)
+}
+
+func fetchQuotaUnified(ctx context.Context, cfg pluginConfig) ([]byte, error) {
+	if cfg.Mode == "http" {
+		return fetchQuotaViaHTTP(ctx, cfg)
+	}
+	candidates := globalAccounts.ActiveCandidates(cfg, "")
+	if len(candidates) == 0 {
+		return nil, errors.New("没有可用的 Playground 账号，请先在控制台导入 Cookie 或添加 CDP 账号")
+	}
+	var lastErr error
+	for _, acc := range candidates {
+		var raw []byte
+		var err error
+		if acc.AuthType == authTypeCookie {
+			raw, err = globalBoqEngine.GetQuota(ctx, cfg, acc)
+		} else {
+			raw, err = globalEngine.GetQuotaForAccount(ctx, acc)
+		}
+		if err == nil {
+			return raw, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
 }
 
 func jsonMgmtResp(status int, v any) ([]byte, error) {
@@ -618,12 +703,48 @@ func handleManagement(request []byte) ([]byte, error) {
 			"plugin":             pluginIdentifier,
 			"version":            pluginVersion,
 			"mode":               cfg.Mode,
+			"proxy_url":          maskProxyURL(cfg.ProxyURL),
 			"cdp_url":            cfg.CDPURL,
 			"upstream_url":       cfg.UpstreamURL,
 			"auto_game_framing":  cfg.AutoGameFraming,
 			"auto_retry_refusal": cfg.AutoRetryRefusal,
 			"models":             []string{"playground-helium", "playground-neon"},
 			"accounts":           globalAccounts.List(cfg),
+		})
+	case strings.HasSuffix(path, "/plugins/playground/open-default-browser"):
+		var body struct {
+			URL string `json:"url"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		target := strings.TrimSpace(body.URL)
+		if target == "" {
+			target = playgroundCreateURL
+		}
+		if err := openURLInDefaultBrowser(target); err != nil {
+			return jsonMgmtResp(500, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true, "url": target})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/import-cookie"):
+		var body struct {
+			ID       string `json:"id"`
+			Label    string `json:"label"`
+			RawInput string `json:"raw_input"`
+			ProxyURL string `json:"proxy_url"`
+		}
+		if err := json.Unmarshal(req.Body, &body); err != nil {
+			return jsonMgmtResp(400, map[string]any{"ok": false, "error": "请求 JSON 格式错误: " + err.Error()})
+		}
+		res, err := globalAccounts.ImportCookie(ctx, cfg, body.ID, body.Label, body.RawInput, body.ProxyURL)
+		if err != nil {
+			return jsonMgmtResp(400, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{
+			"ok":              true,
+			"detected_format": res.DetectedFormat,
+			"cookie_count":    res.CookieCount,
+			"verified":        res.Verified,
+			"warning":         res.Warning,
+			"account":         res.Account,
 		})
 	case strings.HasSuffix(path, "/plugins/playground/accounts"):
 		return jsonMgmtResp(200, map[string]any{
@@ -698,8 +819,9 @@ func handleManagement(request []byte) ([]byte, error) {
 		return jsonMgmtResp(200, map[string]any{"ok": true})
 	case strings.HasSuffix(path, "/plugins/playground/test-chat"):
 		var body struct {
-			Model  string `json:"model"`
-			Prompt string `json:"prompt"`
+			Model     string `json:"model"`
+			Prompt    string `json:"prompt"`
+			AccountID string `json:"account_id"`
 		}
 		_ = json.Unmarshal(req.Body, &body)
 		if strings.TrimSpace(body.Model) == "" {
@@ -708,30 +830,28 @@ func handleManagement(request []byte) ([]byte, error) {
 		if strings.TrimSpace(body.Prompt) == "" {
 			body.Prompt = "用两句话介绍 2D 游戏的空间哈希网格。"
 		}
+		chatCtx, chatCancel := context.WithTimeout(context.Background(), time.Duration(cfg.TimeoutSeconds)*time.Second)
+		defer chatCancel()
 		start := time.Now()
-		res, err := globalEngine.Chat(ctx, cfg, body.Model, openAIChatRequest{
+		res, err := dispatchChatUnified(chatCtx, cfg, body.Model, openAIChatRequest{
 			Model:      body.Model,
 			NewSession: true,
 			Messages:   []openAIMessage{{Role: "user", Content: body.Prompt}},
-		})
+		}, body.AccountID)
 		if err != nil {
 			return jsonMgmtResp(502, map[string]any{"ok": false, "error": err.Error()})
 		}
 		return jsonMgmtResp(200, map[string]any{
 			"ok":         true,
 			"account":    res.Account,
+			"account_id": res.AccountID,
+			"auth_type":  res.AuthType,
 			"game_id":    res.GameID,
 			"content":    res.Content,
 			"elapsed_ms": time.Since(start).Milliseconds(),
 		})
 	case strings.HasSuffix(path, "/plugins/playground/quota"):
-		var body []byte
-		var err error
-		if cfg.Mode == "http" {
-			body, err = fetchQuotaViaHTTP(ctx, cfg)
-		} else {
-			body, err = globalEngine.GetQuota(ctx, cfg)
-		}
+		body, err := fetchQuotaUnified(ctx, cfg)
 		if err != nil {
 			return jsonMgmtResp(502, map[string]any{"ok": false, "error": err.Error()})
 		}

@@ -4,9 +4,9 @@
     {
       "id": "playground",
       "name": "Google Playground Provider",
-      "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via direct Chrome CDP iframeBridge RPC or upstream HTTP bridge.",
+      "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via pure Go HTTP batchexecute protocol (no browser needed at runtime), with optional Chrome CDP and upstream HTTP fallback.",
       "author": "himitsu123061",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "repository": "https://github.com/himitsu123061/cpa-plugin-playground",
       "homepage": "https://github.com/himitsu123061/cpa-plugin-playground",
       "license": "MIT",
@@ -17,7 +17,7 @@
       ],
       "locales": {
         "zh-CN": {
-          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件，支持纯 Go 直连 Chrome CDP（免 Python）或 HTTP 转发模式，内置自适应防拒答包装与配额查询。"
+          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件。v2.0.0 默认采用纯 Go HTTP batchexecute 协议直连（无需常驻浏览器），支持系统默认浏览器授权与 cURL/Cookie/JSON/Netscape 一键导入、多账号轮询、实时周配额监控与自适应防拒答。"
         }
       }
     }
