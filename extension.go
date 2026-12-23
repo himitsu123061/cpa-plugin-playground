@@ -948,7 +948,7 @@ const extPopupHTML = `<!DOCTYPE html>
       <div class="title">Playground -> ECPA</div>
       <div class="subtitle">默认 Chrome 一键同步（免 F12）</div>
     </div>
-    <span class="badge" id="extVersionBadge">v2.1.0</span>
+    <span class="badge" id="extVersionBadge">v2.2.0</span>
   </div>
 
   <div class="card">

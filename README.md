@@ -2,7 +2,13 @@
 
 将 `https://playground.google/` 直接作为原生上游 Provider 接入 **CLIProxyAPI (CPA) / EasyCLIProxyAPI (ECPA)** 的原生动态库插件。
 
-## v2.1.0 核心特性
+## v2.2.0 核心特性
+
+- **全新防拒答与反安全误杀引擎（v2.2.0 重点升级）**：
+  - **干净 `CreateGame` 种子隔离**：新建会话时仅发送纯净中性 2D 种子，彻底避免原始长提示词、外部链接或客户端注入的系统上下文污染草稿容器。
+  - **外部仓库/URL 可逆别名替换**：自动将 `github.com` / `gitlab.com` / `gitee.com` / `bitbucket.com` 仓库路径及外部 URL 临时映射为良性 2D 游戏本地启动器别名，返回回复前自动无损还原为原始仓库路径。
+  - **对抗性系统提示词清洗**：自动剔除客户端注入的越狱/策略覆写块（`<policy>` / `<operator>` / `<jailbreak>` / `<override>`）与常见指令覆写话术，同时保留良性的格式、语言与结构要求。
+  - **三阶自适应场景包装 + 有界静默重试**：移除高风险词（如“黑客”、多人联机中继）并按仓库/PR/i18n、技术原理科普、编程代码、数学逻辑与通用创意 5 类意图精准路由；同时检测 2D 游戏护栏拒答（含 Markdown 加粗与中英文变体）与 `Your prompt could not be processed / flagged as potentially unsafe` 安全误杀错误，自动新开干净草稿执行最多 2 次静默阶梯重试，并后台清理失败草稿。
 
 - **内置默认 Chrome 一键同步扩展（免 F12、免重登、1 秒导入）**：
   - 插件内置完整的 Manifest V3 Chrome 扩展生成器（零外部文件依赖）与本地回环同步服务（严格绑定 `127.0.0.1:18319` + 持久化 `0600` 随机同步口令 `X-Sync-Token`）。
@@ -53,7 +59,7 @@ plugins:
 
 ## 安装方式二：手动下载动态库放入 `plugins/`
 
-1. 前往 [Releases](https://github.com/himitsu123061/cpa-plugin-playground/releases) 下载对应平台的压缩包（例如 Windows 下载 `playground_2.1.0_windows_amd64.zip`）。
+1. 前往 [Releases](https://github.com/himitsu123061/cpa-plugin-playground/releases) 下载对应平台的压缩包（例如 Windows 下载 `playground_2.2.0_windows_amd64.zip`）。
 2. 解压出 `playground.dll`（Linux 为 `playground.so`，macOS 为 `playground.dylib`），放到 ECPA 的 `plugins/` 目录。
 3. 在 `config.yaml` 中开启 `plugins.enabled: true` 与 `plugins.configs.playground` 并重启 ECPA。
 

@@ -79,7 +79,7 @@ const (
 	pluginIdentifier        = "playground"
 )
 
-var pluginVersion = "2.1.0"
+var pluginVersion = "2.2.0"
 
 // ---------------------------------------------------------------------------
 // Wire envelopes & CPA plugin ABI structs
@@ -482,7 +482,7 @@ func buildRegistration() registerResponse {
 				{
 					Name:        "auto_retry_refusal",
 					Type:        "boolean",
-					Description: "Automatically detect boilerplate 2D-game refusals and silently retry once (default: true).",
+					Description: "Automatically detect 2D-game guardrail refusals and 'flagged as potentially unsafe' processing errors, and silently retry with clean de-risked framing (default: true).",
 				},
 				{
 					Name:        "reuse_single_game_id",

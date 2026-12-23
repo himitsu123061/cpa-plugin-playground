@@ -38,6 +38,7 @@ const (
 
 	rpcGetG1UserInfo        = "kSPtJc"
 	rpcCreateGame           = "RqkZSb"
+	rpcDeleteGame           = "HCXSRb"
 	rpcCallAgent            = "m0P7Dd"
 	rpcListGameChatMessages = "qElg0d"
 	rpcListCreatedGames     = "cS8TWd"
@@ -747,13 +748,17 @@ func (c *boqClient) GetGamerTag(ctx context.Context) string {
 	return ""
 }
 
-func (c *boqClient) CreateGame(ctx context.Context, prompt, templateName string) (string, error) {
+func (c *boqClient) CreateGame(ctx context.Context, seedPrompt, templateName string) (string, error) {
 	if strings.TrimSpace(templateName) == "" {
 		templateName = "casual"
 	}
+	seed := strings.TrimSpace(seedPrompt)
+	if seed == "" {
+		seed = defaultCreateGameSeed
+	}
 	reqPayload := []any{
 		boqModeHTMLAgency,
-		truncateRunes(prompt, 99000),
+		truncateRunes(seed, 512),
 		[]any{templateName},
 	}
 	resp, err := c.Call(ctx, rpcCreateGame, reqPayload)
@@ -765,6 +770,15 @@ func (c *boqClient) CreateGame(ctx context.Context, prompt, templateName string)
 		return "", errors.New("CreateGameUi returned empty game_id")
 	}
 	return gameID, nil
+}
+
+func (c *boqClient) DeleteGame(ctx context.Context, gameID string) error {
+	gid := strings.TrimSpace(gameID)
+	if gid == "" {
+		return nil
+	}
+	_, err := c.Call(ctx, rpcDeleteGame, []any{gid})
+	return err
 }
 
 type callAgentResult struct {
@@ -988,7 +1002,7 @@ func (e *boqEngine) dispatchTurn(
 	isFollowup := gid != ""
 	if !isFollowup {
 		var err error
-		gid, err = cli.CreateGame(ctx, prompt, templateName)
+		gid, err = cli.CreateGame(ctx, defaultCreateGameSeed, templateName)
 		if err != nil {
 			return nil, err
 		}
@@ -1136,13 +1150,33 @@ func (e *boqEngine) Chat(
 		e.mu.Unlock()
 	}
 
-	prompt := compilePrompt(chatReq.Messages, isFollowup, cfg.AutoGameFraming, false)
-	if prompt == "" {
-		return nil, &statusError{Code: "invalid_request", Msg: "empty prompt", Status: 400}
+	cleanupDraft := func(gid string) {
+		if strings.TrimSpace(gid) == "" {
+			return
+		}
+		go func(id string) {
+			delCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			_ = cli.DeleteGame(delCtx, id)
+		}(gid)
 	}
 
-	res, err := e.dispatchTurn(ctx, cli, gameID, prompt, templateName, modelEnum, chatReq.BuildConfirmed, chatReq.SkipBrainstorm)
+	res, err := executeWithAdaptiveRetries(
+		ctx,
+		cfg,
+		chatReq.Messages,
+		gameID,
+		isFollowup,
+		func(callCtx context.Context, gid, prompt string) (*cdpTurnResult, error) {
+			return e.dispatchTurn(callCtx, cli, gid, prompt, templateName, modelEnum, chatReq.BuildConfirmed, chatReq.SkipBrainstorm)
+		},
+		cleanupDraft,
+	)
 	if err != nil {
+		var se *statusError
+		if errors.As(err, &se) {
+			return nil, se
+		}
 		if errors.Is(err, errCookieExpired) {
 			globalAccounts.UpdateProbe(acc.ID, nil, err)
 			return nil, &statusError{Code: "cookie_expired", Msg: err.Error(), Status: 401}
@@ -1158,18 +1192,6 @@ func (e *boqEngine) Chat(
 	res.AccountID = acc.ID
 	res.AuthType = authTypeCookie
 
-	// Auto-retry once on boilerplate 2D-game guardrail refusal with stronger Visual-Novel framing.
-	if res.OK && cfg.AutoGameFraming && cfg.AutoRetryRefusal && isGuardrailRefusal(res.Content) {
-		strongPrompt := compilePrompt(chatReq.Messages, false, true, true)
-		retryRes, retryErr := e.dispatchTurn(ctx, cli, "", strongPrompt, templateName, modelEnum, chatReq.BuildConfirmed, chatReq.SkipBrainstorm)
-		if retryErr == nil && retryRes.OK && !isGuardrailRefusal(retryRes.Content) {
-			retryRes.Account = accName
-			retryRes.AccountID = acc.ID
-			retryRes.AuthType = authTypeCookie
-			res = retryRes
-		}
-	}
-
 	if !res.OK {
 		status := 502
 		if res.ErrorCode == "RESOURCE_EXHAUSTED" {
@@ -1180,11 +1202,11 @@ func (e *boqEngine) Chat(
 		return nil, &statusError{Code: res.ErrorCode, Msg: res.ErrorMsg, Status: status}
 	}
 
-	// Remember session for multi-turn reuse scoped per accountID.
-	if res.GameID != "" {
+	// Remember session for multi-turn reuse scoped per accountID (never cache refused/unsafe game IDs).
+	if res.GameID != "" && !isGuardrailRefusal(res.Content) && !isUnsafeOrProcessingError(res.Content) {
 		fullKey := acc.ID + ":" + hashMessages(chatReq.Messages, res.Content)
 		e.mu.Lock()
-		if cfg.ReuseSingleGameID && e.sharedGameID[acc.ID] == "" {
+		if cfg.ReuseSingleGameID && (e.sharedGameID[acc.ID] == "" || e.sharedGameID[acc.ID] == gameID) {
 			e.sharedGameID[acc.ID] = res.GameID
 		}
 		e.sessionMap[fullKey] = res.GameID
