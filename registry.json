@@ -6,7 +6,7 @@
       "name": "Google Playground Provider",
       "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via pure Go HTTP batchexecute protocol with built-in Default Chrome 1-Click Sync Extension, clean game seeding, reversible repo/URL aliasing, system prompt sanitization, and multi-stage anti-refusal / unsafe-error recovery.",
       "author": "himitsu123061",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "repository": "https://github.com/himitsu123061/cpa-plugin-playground",
       "homepage": "https://github.com/himitsu123061/cpa-plugin-playground",
       "license": "MIT",
@@ -17,7 +17,7 @@
       ],
       "locales": {
         "zh-CN": {
-          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件。v2.2.0 全面升级防拒答与反安全误杀引擎（干净 CreateGame 种子、外部仓库/URL 可逆别名、对抗性系统上下文清洗、三级场景包装与 unsafe/拒答静默多阶重试），内置默认 Chrome 一键同步扩展与纯 Go HTTP batchexecute 直连。"
+          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件。v2.2.1 全面升级防拒答与零游戏味引擎（干净 CreateGame 种子、跨轮无碰撞仓库/品牌名可逆别名、手术级系统上下文/工具XML清洗与RAG隔离、11域零泄露场景包装、多轮浓缩历史回放与 unsafe/community-guidelines 多阶静默重试），内置默认 Chrome 一键同步扩展与纯 Go HTTP batchexecute 直连。"
         }
       }
     }

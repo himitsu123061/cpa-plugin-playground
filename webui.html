@@ -309,7 +309,7 @@
     </div>
     <div class="stat">
       <div class="k">插件版本</div>
-      <div class="v" id="stVer">v2.2.0</div>
+      <div class="v" id="stVer">v2.2.1</div>
       <div class="sub" id="stProxySub">未配置全局代理</div>
     </div>
   </div>
@@ -1193,7 +1193,7 @@ async function loadStatus() {
     const modeInfo = formatModeLabel(st.mode);
     document.getElementById('stMode').textContent = modeInfo.title;
     document.getElementById('stModeSub').textContent = modeInfo.sub;
-    document.getElementById('stVer').textContent = 'v' + (st.version || '2.2.0');
+    document.getElementById('stVer').textContent = 'v' + (st.version || '2.2.1');
     document.getElementById('stProxySub').textContent = st.proxy_url
       ? ('全局代理：' + st.proxy_url)
       : '全局直连（可按账号单独配置代理）';

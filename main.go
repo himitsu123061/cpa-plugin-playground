@@ -79,7 +79,7 @@ const (
 	pluginIdentifier        = "playground"
 )
 
-var pluginVersion = "2.2.0"
+var pluginVersion = "2.2.1"
 
 // ---------------------------------------------------------------------------
 // Wire envelopes & CPA plugin ABI structs
