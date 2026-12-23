@@ -4,9 +4,9 @@
     {
       "id": "playground",
       "name": "Google Playground Provider",
-      "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via pure Go HTTP batchexecute protocol (no browser needed at runtime), with optional Chrome CDP and upstream HTTP fallback.",
+      "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via pure Go HTTP batchexecute protocol with built-in Default Chrome 1-Click Sync Extension (zero F12, zero re-login), plus optional Chrome CDP and upstream HTTP fallback.",
       "author": "himitsu123061",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "repository": "https://github.com/himitsu123061/cpa-plugin-playground",
       "homepage": "https://github.com/himitsu123061/cpa-plugin-playground",
       "license": "MIT",
@@ -17,7 +17,7 @@
       ],
       "locales": {
         "zh-CN": {
-          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件。v2.0.0 默认采用纯 Go HTTP batchexecute 协议直连（无需常驻浏览器），支持系统默认浏览器授权与 cURL/Cookie/JSON/Netscape 一键导入、多账号轮询、实时周配额监控与自适应防拒答。"
+          "description": "将 Google Playground（playground-helium / playground-neon）直接接入 CPA/ECPA 的原生动态库插件。v2.1.0 内置默认 Chrome 一键同步扩展（免 F12、免重登、1 秒同步），采用纯 Go HTTP batchexecute 协议直连（运行期无需常驻浏览器），支持多账号轮询、实时周配额监控与自适应防拒答。"
         }
       }
     }

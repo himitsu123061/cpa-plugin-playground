@@ -86,6 +86,11 @@
   button.success-lg:hover { background: linear-gradient(135deg, #047857, #059669); }
   button.secondary { background: rgba(148, 163, 184, 0.15); color: var(--text); border: 1px solid var(--border); }
   button.secondary:hover { background: rgba(148, 163, 184, 0.26); }
+  button.inline-btn {
+    padding: 4px 10px; font-size: 12px; border-radius: 6px;
+    background: rgba(59, 130, 246, 0.16); color: #bfdbfe; border: 1px solid rgba(59, 130, 246, 0.35);
+  }
+  button.inline-btn:hover { background: rgba(59, 130, 246, 0.28); }
   button.warn-btn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
   button.warn-btn:hover { background: rgba(245, 158, 11, 0.28); }
   button.danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
@@ -116,20 +121,58 @@
   .card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
 
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .steps { display: flex; flex-direction: column; gap: 14px; }
+  .steps { display: flex; flex-direction: column; gap: 12px; }
   .step-box {
     background: var(--card-sub); border: 1px solid var(--border); border-radius: 11px;
     padding: 14px 16px;
   }
   .step-header {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
   .step-title { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; }
   .step-num {
     width: 22px; height: 22px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
     background: rgba(59, 130, 246, 0.22); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45);
     font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+
+  .bridge-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; font-weight: 500; padding: 4px 11px; border-radius: 999px;
+    border: 1px solid var(--border); background: rgba(148, 163, 184, 0.14); color: #cbd5e1;
+  }
+  .bridge-pill.online {
+    background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7;
+  }
+  .bridge-pill.offline {
+    background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.38); color: #fca5a5;
+  }
+  .bridge-dot {
+    width: 7px; height: 7px; border-radius: 999px; background: currentColor; flex-shrink: 0;
+  }
+
+  .path-box {
+    display: none; margin-top: 12px; padding: 10px 12px; border-radius: 9px;
+    background: var(--card-deep); border: 1px solid rgba(59, 130, 246, 0.3);
+    align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  }
+  .path-box.show { display: flex; }
+  .path-info { flex: 1; min-width: 220px; font-size: 12px; color: #cbd5e1; }
+  .path-info .path-label { color: var(--muted); margin-bottom: 3px; }
+  .path-info code { color: #93c5fd; }
+
+  .step-desc { font-size: 13px; color: #cbd5e1; line-height: 1.75; }
+  .step-desc b { color: #f8fafc; }
+
+  .watch-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-top: 10px; padding: 9px 12px; border-radius: 9px;
+    background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border);
+    font-size: 12px; color: var(--muted);
+  }
+  .watch-bar.active {
+    border-color: rgba(16, 185, 129, 0.42); background: rgba(16, 185, 129, 0.09); color: #a7f3d0;
   }
 
   .guide-list {
@@ -198,23 +241,24 @@
   .bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fb923c); }
   .bar-fill.high { background: linear-gradient(90deg, #ef4444, #f97316); }
 
-  details.cdp-details {
+  details.fold-details {
     background: var(--card); border: 1px solid var(--border); border-radius: 14px;
     padding: 0; margin-bottom: 18px; backdrop-filter: blur(12px); overflow: hidden;
   }
-  details.cdp-details summary {
+  details.fold-details summary {
     list-style: none; cursor: pointer; padding: 15px 20px;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     font-size: 14px; font-weight: 600; color: #cbd5e1; user-select: none;
   }
-  details.cdp-details summary::-webkit-details-marker { display: none; }
-  details.cdp-details summary::after {
+  details.fold-details summary::-webkit-details-marker { display: none; }
+  details.fold-details summary::after {
     content: "展开"; font-size: 12px; font-weight: 500; color: var(--muted);
     padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border);
+    flex-shrink: 0;
   }
-  details.cdp-details[open] summary { border-bottom: 1px solid var(--border); color: var(--text); }
-  details.cdp-details[open] summary::after { content: "收起"; }
-  .cdp-body { padding: 16px 20px 18px; }
+  details.fold-details[open] summary { border-bottom: 1px solid var(--border); color: var(--text); }
+  details.fold-details[open] summary::after { content: "收起"; }
+  .fold-body { padding: 16px 20px 18px; }
 
   .toast {
     position: fixed; right: 20px; bottom: 20px; max-width: 440px;
@@ -238,7 +282,7 @@
   <div class="header">
     <div class="title">
       <h1>Google Playground 插件控制台</h1>
-      <p>默认浏览器一次授权 · 纯 Go HTTP 直连托管（无需常驻浏览器）· 多账号轮询与实时周配额监控</p>
+      <p>默认 Chrome 一键同步（免 F12 · 免重登）· 纯 Go HTTP 直连托管 · 多账号轮询与实时周配额监控</p>
     </div>
     <div class="toolbar">
       <input id="mgmtKey" type="password" placeholder="ECPA 管理密钥（自动读取）" style="width:210px">
@@ -265,46 +309,99 @@
     </div>
     <div class="stat">
       <div class="k">插件版本</div>
-      <div class="v" id="stVer">-</div>
+      <div class="v" id="stVer">v2.1.0</div>
       <div class="sub" id="stProxySub">未配置全局代理</div>
     </div>
   </div>
 
-  <!-- Primary v2.0.0 Onboarding Card: Pure HTTP + Default Browser Authorization -->
-  <div id="importCard" class="card featured">
+  <!-- Primary v2.1.0 Onboarding Card: Default Chrome 1-Click Sync Extension -->
+  <div id="extSyncCard" class="card featured">
     <div class="card-head">
-      <h2>默认浏览器授权 · 无需常驻浏览器</h2>
-      <span class="badge auth-cookie">推荐方案 · 纯 HTTP 托管</span>
+      <h2>默认 Chrome 一键同步（免 F12 · 免重登 · 1 秒导入）</h2>
+      <span id="extBridgePill" class="bridge-pill">
+        <span class="bridge-dot"></span>
+        <span id="extBridgeText">正在检测本地同步服务...</span>
+      </span>
     </div>
 
     <div class="steps">
+      <!-- Step 1 -->
       <div class="step-box">
         <div class="step-header">
           <div class="step-title">
             <span class="step-num">1</span>
-            <span>在系统默认浏览器中打开 Playground</span>
+            <span>仅首次安装，15 秒生成专属同步扩展</span>
           </div>
-          <span class="hint" style="margin:0">直接复用本机已登录的 Chrome / Edge，无需新建隔离浏览器</span>
+          <span class="hint" style="margin:0">自动预填本地同步地址与口令，免解压、免配置</span>
         </div>
         <div class="row">
-          <button id="btnOpenDefault" class="primary-lg" onclick="openDefaultBrowser()">1. 在默认浏览器中打开 Playground</button>
-          <span class="hint" style="margin:0">
-            若在远程服务器部署，也可手动访问：
-            <a class="link" href="https://playground.google/create?engine=playground" target="_blank" rel="noopener noreferrer">https://playground.google/create?engine=playground</a>
-          </span>
+          <button id="btnExportExt" class="primary-lg" onclick="exportLocalExtension()">一键生成扩展并打开目录</button>
+          <button id="btnDownloadExt" class="secondary" onclick="downloadExtensionZip()">下载扩展压缩包 (.zip)</button>
+        </div>
+        <div id="extPathBox" class="path-box">
+          <div class="path-info">
+            <div class="path-label">已生成的本地扩展目录（可直接在 Chrome 中加载此文件夹）：</div>
+            <code id="extLocalDir">-</code>
+          </div>
+          <button class="inline-btn" onclick="copyExtPath()">复制路径</button>
         </div>
       </div>
 
+      <!-- Step 2 -->
       <div class="step-box">
         <div class="step-header">
           <div class="step-title">
             <span class="step-num">2</span>
-            <span>10 秒提取当前登录凭证</span>
+            <span>拖进默认 Chrome，仅首次一次</span>
+          </div>
+          <button class="inline-btn" onclick="copyExtensionsUrl()">复制 chrome://extensions</button>
+        </div>
+        <div class="step-desc">
+          在默认 Chrome 打开 <code>chrome://extensions</code> &rarr; 打开右上角 <b>开发者模式</b> &rarr; 点 <b>加载已解压的扩展程序</b> 选择刚生成的文件夹（同步地址与口令已自动预填，无需任何配置）。
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="step-box">
+        <div class="step-header">
+          <div class="step-title">
+            <span class="step-num">3</span>
+            <span>日常 1 秒同步</span>
+          </div>
+          <span class="hint" style="margin:0">重复点击同步同一账号会自动原地刷新凭证与配额，无需重复配置</span>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <button id="btnOpenDefault" class="success-lg" onclick="openDefaultBrowser()">在默认浏览器中打开 Playground</button>
+          <button id="btnSyncWatch" class="secondary" onclick="toggleSyncWatcher()">开启自动接收监听（2 分钟）</button>
+          <span class="hint" style="margin:0">
+            远程部署也可直接访问：
+            <a class="link" href="https://playground.google/create?engine=playground" target="_blank" rel="noopener noreferrer">https://playground.google/create?engine=playground</a>
+          </span>
+        </div>
+        <div class="step-desc">
+          在默认 Chrome 确认已登录 Google 账号后，点右上角扩展图标里的 <b>「一键同步当前账号到 ECPA」</b> 即可自动导入！导入后即可关闭浏览器，由 ECPA 纯 HTTP 托管。
+        </div>
+        <div id="syncWatchBar" class="watch-bar">
+          <span id="syncWatchStatus">实时监听未开启：点击「一键生成扩展并打开目录」或「在默认浏览器中打开 Playground」将自动监听 2 分钟，收到同步后立即刷新账号列表。</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fallback: Manual cURL / Cookie Paste (Collapsible) -->
+  <details id="manualImportDetails" class="fold-details">
+    <summary>手动粘贴 cURL / Cookie（F12 备用）</summary>
+    <div class="fold-body">
+      <div class="step-box" style="margin-bottom:12px">
+        <div class="step-header">
+          <div class="step-title">
+            <span class="step-num">A</span>
+            <span>手动提取当前登录凭证（无法安装 Chrome 扩展时使用）</span>
           </div>
           <span class="hint" style="margin:0">凭证仅保存在本机 ECPA 私有数据目录（0600 权限）</span>
         </div>
         <ol class="guide-list">
-          <li>在刚打开的 Playground 页面确认已登录 Google 账号，按 <code>F12</code> 打开开发者工具，切换到 <code>Network</code>（网络）面板。</li>
+          <li>在默认浏览器打开 Playground 并确认已登录 Google 账号，按 <code>F12</code> 打开开发者工具，切换到 <code>Network</code>（网络）面板。</li>
           <li>在筛选栏输入 <code>batchexecute</code>（或 <code>create</code>）；若请求列表为空，按 <code>F5</code> 刷新一次页面。</li>
           <li>右键任意一条匹配的请求，选择 <b>Copy &rarr; Copy as cURL</b>（或直接复制请求头中的 <code>Cookie</code> 值 / 使用 Cookie-Editor 导出 JSON），粘贴到下方输入框。</li>
         </ol>
@@ -320,8 +417,8 @@
       <div class="step-box">
         <div class="step-header">
           <div class="step-title">
-            <span class="step-num">3</span>
-            <span>粘贴凭证并一键验证托管</span>
+            <span class="step-num">B</span>
+            <span>粘贴凭证并验证托管</span>
           </div>
           <span id="detectHint" class="detect-hint"></span>
         </div>
@@ -348,14 +445,14 @@
         </div>
 
         <div class="row">
-          <button id="btnImportCookie" class="success-lg" onclick="importCookieAccount()">2. 一键导入并验证账号</button>
+          <button id="btnImportCookie" class="success-lg" onclick="importCookieAccount()">一键导入并验证账号</button>
           <button class="secondary" onclick="clearImportForm()">清空输入</button>
         </div>
 
         <div id="importResultBox" class="verify-box"></div>
       </div>
     </div>
-  </div>
+  </details>
 
   <!-- Configured Accounts Card -->
   <div class="card">
@@ -391,9 +488,9 @@
   </div>
 
   <!-- Legacy Chrome CDP Mode (Collapsible) -->
-  <details class="cdp-details">
+  <details class="fold-details">
     <summary>高级 / 备选：独立 Chrome CDP 模式（无需常驻时请优先使用上方纯 HTTP 模式）</summary>
-    <div class="cdp-body">
+    <div class="fold-body">
       <div class="row" style="margin-bottom:10px">
         <input id="cdpLabel" type="text" placeholder="账号备注名（可选，如：CDP 备用号）" style="width:240px">
         <button id="btnLaunch" class="secondary" onclick="launchChromeLogin()">一键启动独立 Chrome 登录</button>
@@ -415,13 +512,18 @@
 const API_PREFIX = '/v0/management/plugins/playground';
 let editingAccountId = '';
 let cachedAccounts = [];
+let currentExtLocalDir = '';
+let syncWatchTimer = null;
+let syncWatchDeadline = 0;
+let syncWatchInFlight = false;
+let syncWatchSnapshot = null;
 
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 4500);
+  window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 4800);
 }
 
 function getMgmtKey() {
@@ -459,6 +561,16 @@ function getMgmtKey() {
   return '';
 }
 
+function buildAuthHeaders(extra) {
+  const headers = Object.assign({}, extra || {});
+  const key = getMgmtKey();
+  if (key) {
+    headers['Authorization'] = 'Bearer ' + key;
+    headers['X-Management-Key'] = key;
+  }
+  return headers;
+}
+
 function saveKey() {
   const v = document.getElementById('mgmtKey').value.trim();
   try { localStorage.setItem('cpa_playground_key', v); } catch (_) {}
@@ -467,12 +579,7 @@ function saveKey() {
 }
 
 async function apiCall(path, method = 'GET', body = null) {
-  const headers = { 'Content-Type': 'application/json' };
-  const key = getMgmtKey();
-  if (key) {
-    headers['Authorization'] = 'Bearer ' + key;
-    headers['X-Management-Key'] = key;
-  }
+  const headers = buildAuthHeaders({ 'Content-Type': 'application/json' });
   const opts = { method, headers };
   if (body !== null) opts.body = JSON.stringify(body);
   const resp = await fetch(API_PREFIX + path, opts);
@@ -483,6 +590,37 @@ async function apiCall(path, method = 'GET', body = null) {
     throw new Error((data && (data.error || data.message)) || ('HTTP ' + resp.status));
   }
   return data;
+}
+
+async function copyText(text, successMsg) {
+  if (!text) {
+    showToast('当前没有可复制的内容');
+    return;
+  }
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg);
+      return;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (ok) {
+      showToast(successMsg);
+      return;
+    }
+  } catch (_) {}
+  showToast('自动复制受限，请手动选中复制：' + text);
 }
 
 function esc(s) {
@@ -543,6 +681,236 @@ function calcQuotaBar(micros) {
   return { num, pct, width, cls };
 }
 
+function renderExtensionInfo(ext) {
+  const pill = document.getElementById('extBridgePill');
+  const textEl = document.getElementById('extBridgeText');
+  if (!ext || !ext.running) {
+    pill.className = 'bridge-pill offline';
+    textEl.textContent = '同步服务未就绪';
+  } else {
+    let endpoint = '';
+    if (ext.sync_port) {
+      endpoint = '127.0.0.1:' + ext.sync_port;
+    } else if (ext.sync_url) {
+      try {
+        const u = new URL(ext.sync_url);
+        endpoint = u.host;
+      } catch (_) {
+        endpoint = ext.sync_url;
+      }
+    }
+    pill.className = 'bridge-pill online';
+    textEl.textContent = endpoint ? ('同步服务就绪 · ' + endpoint) : '同步服务就绪';
+  }
+
+  if (ext && ext.local_dir) {
+    currentExtLocalDir = ext.local_dir;
+    if (ext.local_exported) {
+      showExtLocalDir(ext.local_dir);
+    }
+  }
+}
+
+function showExtLocalDir(dirPath) {
+  if (!dirPath) return;
+  currentExtLocalDir = dirPath;
+  document.getElementById('extLocalDir').textContent = dirPath;
+  document.getElementById('extPathBox').classList.add('show');
+}
+
+function copyExtPath() {
+  copyText(currentExtLocalDir, '已复制扩展文件夹路径，可直接粘贴到 Chrome 文件选择框');
+}
+
+function copyExtensionsUrl() {
+  copyText('chrome://extensions', '已复制 chrome://extensions，请在默认 Chrome 地址栏粘贴打开');
+}
+
+async function exportLocalExtension() {
+  const btn = document.getElementById('btnExportExt');
+  btn.disabled = true;
+  const origText = btn.textContent;
+  btn.textContent = '正在生成扩展目录...';
+  try {
+    const res = await apiCall('/extension/export-local', 'POST', { open_folder: true });
+    if (res.local_dir) {
+      showExtLocalDir(res.local_dir);
+    }
+    if (res.sync_url || res.sync_port) {
+      renderExtensionInfo({
+        running: true,
+        sync_url: res.sync_url,
+        sync_port: res.sync_port,
+        local_dir: res.local_dir,
+        local_exported: true
+      });
+    }
+    if (res.opened) {
+      showToast('已生成扩展并打开目录，请按步骤 2 加载到默认 Chrome');
+    } else if (res.open_error) {
+      showToast('扩展已生成至本地目录（未能自动打开窗口：' + res.open_error + '），可点击「复制路径」');
+    } else {
+      showToast('扩展已生成至本地目录，请点击「复制路径」并在 Chrome 中加载');
+    }
+    startSyncWatcher('已生成扩展，正在自动监听 Chrome 扩展同步');
+  } catch (e) {
+    showToast('生成扩展失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+}
+
+async function downloadExtensionZip() {
+  const btn = document.getElementById('btnDownloadExt');
+  btn.disabled = true;
+  const origText = btn.textContent;
+  btn.textContent = '正在打包下载...';
+  try {
+    const resp = await fetch(API_PREFIX + '/extension/download', {
+      method: 'GET',
+      headers: buildAuthHeaders()
+    });
+    if (!resp.ok) {
+      const errText = await resp.text();
+      let msg = 'HTTP ' + resp.status;
+      try {
+        const parsed = JSON.parse(errText);
+        msg = parsed.error || parsed.message || msg;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'playground-ecpa-sync-ext.zip';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast('已开始下载 playground-ecpa-sync-ext.zip（解压后按步骤 2 加载到默认 Chrome）');
+  } catch (e) {
+    showToast('下载扩展失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+}
+
+function buildAccountSnapshot(list) {
+  const map = new Map();
+  for (const a of (Array.isArray(list) ? list : [])) {
+    if (!a || !a.id) continue;
+    map.set(a.id, [
+      a.last_checked_at || '',
+      a.created_at || '',
+      a.status || '',
+      a.cookie_preview || '',
+      a.gamer_tag || '',
+      String(a.quota_micros || 0),
+      a.label || ''
+    ].join('|'));
+  }
+  return map;
+}
+
+function detectSyncedAccount(prevMap, nextList) {
+  if (!prevMap) return null;
+  for (const a of (Array.isArray(nextList) ? nextList : [])) {
+    if (!a || !a.id) continue;
+    const sig = [
+      a.last_checked_at || '',
+      a.created_at || '',
+      a.status || '',
+      a.cookie_preview || '',
+      a.gamer_tag || '',
+      String(a.quota_micros || 0),
+      a.label || ''
+    ].join('|');
+    if (!prevMap.has(a.id) || prevMap.get(a.id) !== sig) {
+      return a;
+    }
+  }
+  return null;
+}
+
+function updateSyncWatchUI(active, message) {
+  const bar = document.getElementById('syncWatchBar');
+  const statusEl = document.getElementById('syncWatchStatus');
+  const btn = document.getElementById('btnSyncWatch');
+  if (active) {
+    bar.classList.add('active');
+    btn.textContent = '停止自动监听';
+  } else {
+    bar.classList.remove('active');
+    btn.textContent = '开启自动接收监听（2 分钟）';
+  }
+  statusEl.textContent = message;
+}
+
+function stopSyncWatcher(message) {
+  if (syncWatchTimer) {
+    clearInterval(syncWatchTimer);
+    syncWatchTimer = null;
+  }
+  syncWatchDeadline = 0;
+  syncWatchInFlight = false;
+  updateSyncWatchUI(
+    false,
+    message || '实时监听未开启：点击「一键生成扩展并打开目录」或「在默认浏览器中打开 Playground」将自动监听 2 分钟，收到同步后立即刷新账号列表。'
+  );
+}
+
+function startSyncWatcher(reason) {
+  if (syncWatchTimer) {
+    clearInterval(syncWatchTimer);
+    syncWatchTimer = null;
+  }
+  syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+  syncWatchDeadline = Date.now() + 120000;
+  syncWatchInFlight = false;
+
+  const prefix = reason || '正在自动监听 Chrome 扩展同步';
+  updateSyncWatchUI(true, prefix + '（每 3 秒检查一次，剩余 120 秒）...');
+
+  syncWatchTimer = setInterval(async () => {
+    const remainSec = Math.max(0, Math.ceil((syncWatchDeadline - Date.now()) / 1000));
+    if (remainSec <= 0) {
+      stopSyncWatcher('自动监听已满 2 分钟并停止；如需继续等待扩展同步，可再次点击「开启自动接收监听」。');
+      return;
+    }
+    updateSyncWatchUI(true, prefix + '（每 3 秒检查一次，剩余 ' + remainSec + ' 秒）...');
+    if (syncWatchInFlight) return;
+    syncWatchInFlight = true;
+    try {
+      const res = await apiCall('/accounts', 'GET');
+      const nextList = Array.isArray(res.accounts) ? res.accounts : [];
+      const changed = detectSyncedAccount(syncWatchSnapshot, nextList);
+      if (changed) {
+        renderAccounts(nextList);
+        const displayName = changed.label || changed.gamer_tag || changed.id;
+        stopSyncWatcher('已自动接收到 Chrome 扩展同步的账号（' + displayName + '），账号列表与配额已更新。');
+        showToast('已自动接收到 Chrome 扩展同步的账号');
+      }
+    } catch (_) {
+      // Ignore transient polling errors while waiting for extension sync
+    } finally {
+      syncWatchInFlight = false;
+    }
+  }, 3000);
+}
+
+function toggleSyncWatcher() {
+  if (syncWatchTimer) {
+    stopSyncWatcher('已手动停止自动监听。');
+    showToast('已停止自动监听');
+  } else {
+    startSyncWatcher('正在自动监听 Chrome 扩展同步');
+    showToast('已开启自动接收监听（最长 2 分钟），请在 Chrome 扩展中点击一键同步');
+  }
+}
+
 function updateFormatHint() {
   const raw = document.getElementById('importRaw').value.trim();
   const el = document.getElementById('detectHint');
@@ -594,11 +962,14 @@ function renderModels(models) {
 
 function renderAccounts(list) {
   cachedAccounts = Array.isArray(list) ? list : [];
+  if (!syncWatchTimer) {
+    syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+  }
   renderAccountSelector(cachedAccounts);
 
   const box = document.getElementById('accList');
   if (cachedAccounts.length === 0) {
-    box.innerHTML = '<div class="hint">暂无账号，请按上方步骤 1-3 在默认浏览器授权并粘贴凭证导入。</div>';
+    box.innerHTML = '<div class="hint">暂无账号，请按上方「默认 Chrome 一键同步」步骤 1-3 导入（或展开下方 F12 备用面板手动粘贴）。</div>';
     document.getElementById('stOnline').textContent = '0 / 0';
     document.getElementById('stAccountSplit').textContent = '纯 HTTP: 0 · CDP: 0';
     return;
@@ -724,20 +1095,21 @@ function startUpdateCookie(id) {
   document.getElementById('importResultBox').style.display = 'none';
 
   const banner = document.getElementById('editBanner');
-  document.getElementById('editBannerText').textContent = `正在为账号「${acc.label || acc.id}」更新凭证（原账号配置将被原地覆盖更新）`;
+  document.getElementById('editBannerText').textContent = `正在为账号「${acc.label || acc.id}」更新凭证（提示：也可直接点击 Chrome 右上角扩展图标一键重新同步，将自动原地更新）`;
   banner.style.display = 'flex';
-  document.getElementById('btnImportCookie').textContent = '2. 提交并更新账号凭证';
+  document.getElementById('btnImportCookie').textContent = '提交并更新账号凭证';
 
-  const card = document.getElementById('importCard');
-  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const details = document.getElementById('manualImportDetails');
+  details.open = true;
+  details.scrollIntoView({ behavior: 'smooth', block: 'start' });
   setTimeout(() => document.getElementById('importRaw').focus(), 350);
-  showToast('已预填账号信息，请粘贴新的 cURL 或 Cookie 完成更新');
+  showToast('已展开手动更新面板；您也可以直接点击 Chrome 扩展图标一键刷新此账号');
 }
 
 function cancelEditMode() {
   editingAccountId = '';
   document.getElementById('editBanner').style.display = 'none';
-  document.getElementById('btnImportCookie').textContent = '2. 一键导入并验证账号';
+  document.getElementById('btnImportCookie').textContent = '一键导入并验证账号';
 }
 
 function clearImportForm() {
@@ -754,7 +1126,8 @@ async function openDefaultBrowser() {
   btn.disabled = true;
   try {
     const res = await apiCall('/open-default-browser', 'POST', {});
-    showToast('已在系统默认浏览器打开 Playground：' + (res.url || 'https://playground.google/create?engine=playground'));
+    showToast('已在默认浏览器打开 Playground，请点击右上角扩展图标「一键同步当前账号到 ECPA」：' + (res.url || 'https://playground.google/create?engine=playground'));
+    startSyncWatcher('已打开 Playground，正在自动监听 Chrome 扩展同步');
   } catch (e) {
     showToast('唤起默认浏览器失败：' + e.message);
   } finally {
@@ -794,11 +1167,23 @@ async function importCookieAccount() {
     }
     showToast(res.verified ? '验证成功，已切换为纯 HTTP 托管，可关闭浏览器' : '凭证已保存，请留意验证提示');
     await loadStatus();
+    if (syncWatchTimer) {
+      syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+    }
   } catch (e) {
     showToast('导入失败：' + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = editingAccountId ? '2. 提交并更新账号凭证' : '2. 一键导入并验证账号';
+    btn.textContent = editingAccountId ? '提交并更新账号凭证' : '一键导入并验证账号';
+  }
+}
+
+async function loadExtensionInfoFallback() {
+  try {
+    const ext = await apiCall('/extension/info', 'GET');
+    renderExtensionInfo(ext);
+  } catch (_) {
+    renderExtensionInfo(null);
   }
 }
 
@@ -808,13 +1193,19 @@ async function loadStatus() {
     const modeInfo = formatModeLabel(st.mode);
     document.getElementById('stMode').textContent = modeInfo.title;
     document.getElementById('stModeSub').textContent = modeInfo.sub;
-    document.getElementById('stVer').textContent = 'v' + (st.version || '2.0.0');
+    document.getElementById('stVer').textContent = 'v' + (st.version || '2.1.0');
     document.getElementById('stProxySub').textContent = st.proxy_url
       ? ('全局代理：' + st.proxy_url)
       : '全局直连（可按账号单独配置代理）';
     renderModels(st.models);
     renderAccounts(st.accounts || []);
+    if (st.extension) {
+      renderExtensionInfo(st.extension);
+    } else {
+      await loadExtensionInfoFallback();
+    }
   } catch (e) {
+    renderExtensionInfo(null);
     showToast('加载状态失败：' + e.message);
   }
 }
@@ -824,6 +1215,9 @@ async function refreshAll() {
     showToast('正在检测所有账号登录态与实时配额...');
     const res = await apiCall('/accounts/refresh', 'POST', { all: true });
     renderAccounts(res.accounts || []);
+    if (syncWatchTimer) {
+      syncWatchSnapshot = buildAccountSnapshot(res.accounts || []);
+    }
     showToast('全部账号检测完成');
   } catch (e) {
     showToast('刷新失败：' + e.message);
@@ -834,6 +1228,9 @@ async function refreshOne(id) {
   try {
     await apiCall('/accounts/refresh', 'POST', { id });
     await loadStatus();
+    if (syncWatchTimer) {
+      syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+    }
     showToast('已刷新该账号状态与配额');
   } catch (e) {
     showToast('刷新失败：' + e.message);
@@ -850,6 +1247,9 @@ async function launchChromeLogin() {
     const port = res.account && res.account.port ? res.account.port : '';
     showToast('已弹出独立 Chrome 窗口（端口 ' + port + '），请完成 Google 登录并点击刷新');
     await loadStatus();
+    if (syncWatchTimer) {
+      syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+    }
   } catch (e) {
     showToast('启动失败：' + e.message);
   } finally {
@@ -886,6 +1286,9 @@ async function toggleOne(id, enabled) {
   try {
     await apiCall('/accounts/toggle', 'POST', { id, enabled });
     await loadStatus();
+    if (syncWatchTimer) {
+      syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+    }
     showToast(enabled ? '已启用该账号' : '已禁用该账号');
   } catch (e) {
     showToast('操作失败：' + e.message);
@@ -902,6 +1305,9 @@ async function deleteOne(id) {
     await apiCall('/accounts/delete', 'POST', { id });
     if (editingAccountId === id) cancelEditMode();
     await loadStatus();
+    if (syncWatchTimer) {
+      syncWatchSnapshot = buildAccountSnapshot(cachedAccounts);
+    }
     showToast('已移除账号');
   } catch (e) {
     showToast('删除失败：' + e.message);
@@ -944,6 +1350,13 @@ document.getElementById('accList').addEventListener('click', (e) => {
   else if (action === 'relaunch') relaunchOne(id);
   else if (action === 'toggle') toggleOne(id, btn.dataset.enabled === 'true');
   else if (action === 'delete') deleteOne(id);
+});
+
+window.addEventListener('beforeunload', () => {
+  if (syncWatchTimer) {
+    clearInterval(syncWatchTimer);
+    syncWatchTimer = null;
+  }
 });
 
 getMgmtKey();

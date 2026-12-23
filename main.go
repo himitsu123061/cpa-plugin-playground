@@ -79,7 +79,7 @@ const (
 	pluginIdentifier        = "playground"
 )
 
-var pluginVersion = "2.0.0"
+var pluginVersion = "2.1.0"
 
 // ---------------------------------------------------------------------------
 // Wire envelopes & CPA plugin ABI structs
@@ -319,6 +319,7 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 	plugin.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)
 	plugin.shutdown = C.cliproxy_plugin_shutdown_fn(C.cliproxyPluginShutdown)
 	currentConfig.Store(defaultPluginConfig())
+	_ = globalSyncBridge.EnsureStarted()
 	return 0
 }
 
@@ -365,6 +366,7 @@ func cliproxyPluginFree(ptr unsafe.Pointer, _ C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
+	globalSyncBridge.Stop()
 	globalEngine.Reset()
 	globalBoqEngine.Reset()
 }
@@ -379,8 +381,10 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		if err := configureFromRaw(request); err != nil {
 			return nil, &statusError{Code: "invalid_config", Msg: err.Error(), Status: 400}
 		}
+		_ = globalSyncBridge.EnsureStarted()
 		return okEnvelope(buildRegistration())
 	case "plugin.shutdown":
+		globalSyncBridge.Stop()
 		globalEngine.Reset()
 		globalBoqEngine.Reset()
 		return okEnvelope(map[string]bool{"ok": true})
@@ -404,7 +408,10 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 	case "management.register":
 		return okEnvelope(managementRegisterResponse{
 			Routes: []managementRoute{
-				{Method: "GET", Path: "/v0/management/plugins/playground/status", Description: "Show Playground bridge status, config, and accounts."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/status", Description: "Show Playground bridge status, config, extension info, and accounts."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/extension/info", Description: "Show local Chrome 1-Click Sync extension bridge status and export directory."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/extension/export-local", Description: "Generate or update the unpacked Chrome MV3 sync extension locally and optionally open its folder."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/extension/download", Description: "Download the pre-configured Chrome MV3 sync extension as a ZIP archive."},
 				{Method: "GET", Path: "/v0/management/plugins/playground/quota", Description: "Query live Google Playground weekly quota usage."},
 				{Method: "GET", Path: "/v0/management/plugins/playground/accounts", Description: "List configured Playground accounts (cookies masked)."},
 				{Method: "POST", Path: "/v0/management/plugins/playground/open-default-browser", Description: "Open https://playground.google/create?engine=playground in OS default browser."},
@@ -421,7 +428,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 				{
 					Path:        "/panel",
 					Menu:        "Google Playground",
-					Description: "Google Playground 纯 HTTP 协议直连、默认浏览器一键授权、多账号轮询与实时周配额面板",
+					Description: "Google Playground 纯 HTTP 协议直连、默认 Chrome 一键同步扩展、多账号轮询与实时周配额面板",
 				},
 			},
 		})
@@ -710,6 +717,51 @@ func handleManagement(request []byte) ([]byte, error) {
 			"auto_retry_refusal": cfg.AutoRetryRefusal,
 			"models":             []string{"playground-helium", "playground-neon"},
 			"accounts":           globalAccounts.List(cfg),
+			"extension":          extensionInfo(),
+		})
+	case strings.HasSuffix(path, "/plugins/playground/extension/info"):
+		info := extensionInfo()
+		return jsonMgmtResp(200, map[string]any{
+			"ok":             true,
+			"running":        info.Running,
+			"sync_url":       info.SyncURL,
+			"sync_port":      info.SyncPort,
+			"local_dir":      info.LocalDir,
+			"local_exported": info.LocalExported,
+		})
+	case strings.HasSuffix(path, "/plugins/playground/extension/export-local"):
+		var body struct {
+			OpenFolder bool `json:"open_folder"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		res, err := exportExtensionToLocal(body.OpenFolder)
+		if err != nil {
+			return jsonMgmtResp(500, map[string]any{"ok": false, "error": err.Error()})
+		}
+		resp := map[string]any{
+			"ok":        true,
+			"local_dir": res.LocalDir,
+			"sync_url":  res.SyncURL,
+			"sync_port": res.SyncPort,
+			"opened":    res.Opened,
+		}
+		if res.OpenError != "" {
+			resp["open_error"] = res.OpenError
+		}
+		return jsonMgmtResp(200, resp)
+	case strings.HasSuffix(path, "/plugins/playground/extension/download"):
+		zipBytes, err := buildExtensionZip()
+		if err != nil {
+			return jsonMgmtResp(500, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return okEnvelope(managementHandleResponse{
+			StatusCode: 200,
+			Headers: http.Header{
+				"Content-Type":        []string{"application/zip"},
+				"Content-Disposition": []string{`attachment; filename="playground-ecpa-sync-ext.zip"`},
+				"Cache-Control":       []string{"no-store"},
+			},
+			Body: zipBytes,
 		})
 	case strings.HasSuffix(path, "/plugins/playground/open-default-browser"):
 		var body struct {

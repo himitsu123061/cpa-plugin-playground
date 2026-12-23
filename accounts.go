@@ -172,7 +172,12 @@ type accountStore struct {
 	rrCursor atomic.Uint64
 }
 
-var globalAccounts = &accountStore{}
+var (
+	globalAccounts       = &accountStore{}
+	probeCookieAccountFn = func(ctx context.Context, cfg pluginConfig, acc playgroundAccount) (*accountProbeInfo, error) {
+		return globalBoqEngine.ProbeAccount(ctx, cfg, acc)
+	}
+)
 
 func pluginDataDir() string {
 	if override := strings.TrimSpace(os.Getenv("PLAYGROUND_DATA_DIR")); override != "" {
@@ -391,7 +396,12 @@ func (s *accountStore) ImportCookie(
 
 	probeCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	probe, probeErr := globalBoqEngine.ProbeAccount(probeCtx, cfg, probeAcc)
+	probe, probeErr := probeCookieAccountFn(probeCtx, cfg, probeAcc)
+
+	probedGamerTag := ""
+	if probeErr == nil && probe != nil {
+		probedGamerTag = strings.TrimSpace(probe.GamerTag)
+	}
 
 	s.mu.Lock()
 	s.ensureLoadedLocked(cfg)
@@ -405,7 +415,17 @@ func (s *accountStore) ImportCookie(
 			}
 		}
 	}
-	// If updating by matching label when no explicit ID was supplied.
+	// When no explicit ID was given and probe verified a non-empty GamerTag,
+	// update the matching cookie account in-place to prevent duplicate entries on re-sync.
+	if target == nil && id == "" && probedGamerTag != "" {
+		for _, a := range s.accounts {
+			if a.AuthType == authTypeCookie && strings.EqualFold(strings.TrimSpace(a.GamerTag), probedGamerTag) {
+				target = a
+				break
+			}
+		}
+	}
+	// If updating by matching label when no explicit ID (or GamerTag match) was supplied.
 	if target == nil && label != "" {
 		for _, a := range s.accounts {
 			if a.AuthType == authTypeCookie && strings.EqualFold(strings.TrimSpace(a.Label), label) {
@@ -418,8 +438,8 @@ func (s *accountStore) ImportCookie(
 	nowStr := time.Now().Format(time.RFC3339)
 	if target == nil {
 		finalLabel := label
-		if finalLabel == "" && probe != nil && strings.TrimSpace(probe.GamerTag) != "" {
-			finalLabel = strings.TrimSpace(probe.GamerTag)
+		if finalLabel == "" && probedGamerTag != "" {
+			finalLabel = probedGamerTag
 		}
 		if finalLabel == "" {
 			finalLabel = fmt.Sprintf("Playground Cookie #%d", len(s.accounts)+1)
@@ -435,17 +455,22 @@ func (s *accountStore) ImportCookie(
 	} else {
 		if label != "" {
 			target.Label = label
+		} else if strings.TrimSpace(target.Label) == "" && probedGamerTag != "" {
+			target.Label = probedGamerTag
 		}
 		target.AuthType = authTypeCookie
 		target.Enabled = true
 		if target.ID != probeAcc.ID {
 			globalBoqEngine.DropAccount(target.ID)
+			globalBoqEngine.DropAccount(probeAcc.ID)
 		}
 	}
 
 	target.Cookie = normalizedCookie
 	target.CookiePreview = preview
-	if cleanProxy != "" && target.ProxyURL != "" && cleanProxy == maskProxyURL(target.ProxyURL) {
+	if cleanProxy == "" && id == "" && target.ProxyURL != "" {
+		// Preserve existing per-account proxy when re-syncing without specifying a new proxy.
+	} else if cleanProxy != "" && target.ProxyURL != "" && cleanProxy == maskProxyURL(target.ProxyURL) {
 		// Keep existing credentials intact
 	} else {
 		target.ProxyURL = effectiveProxy
@@ -639,12 +664,15 @@ func googleDomainWeight(domain string) int {
 		return 2
 	}
 	if d == "playground.google" || d == ".playground.google" || strings.HasSuffix(d, ".playground.google") {
+		return 4
+	}
+	if d == ".google" || d == "google" {
 		return 3
 	}
 	if d == ".google.com" || d == "google.com" {
 		return 2
 	}
-	if strings.HasSuffix(d, ".google.com") || strings.Contains(d, ".google.") {
+	if strings.HasSuffix(d, ".google.com") || strings.Contains(d, ".google.") || strings.HasSuffix(d, ".google") {
 		return 1
 	}
 	return 0

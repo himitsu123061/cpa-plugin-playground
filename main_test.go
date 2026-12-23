@@ -1,15 +1,26 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf16"
 )
 
 func TestRegistrationAndModels(t *testing.T) {
+	t.Setenv("PLAYGROUND_DATA_DIR", t.TempDir())
+	t.Cleanup(func() { globalSyncBridge.Stop() })
+
 	raw, err := handleMethod("plugin.register", nil)
 	if err != nil {
 		t.Fatalf("plugin.register failed: %v", err)
@@ -21,8 +32,8 @@ func TestRegistrationAndModels(t *testing.T) {
 	if err := json.Unmarshal(raw, &env); err != nil || !env.OK {
 		t.Fatalf("invalid register envelope: %s", string(raw))
 	}
-	if env.Result.Metadata.Version != "2.0.0" {
-		t.Fatalf("expected version 2.0.0, got %q", env.Result.Metadata.Version)
+	if env.Result.Metadata.Version != "2.1.0" {
+		t.Fatalf("expected version 2.1.0, got %q", env.Result.Metadata.Version)
 	}
 	if loadedConfig().Mode != "direct" {
 		t.Fatalf("expected default mode direct, got %q", loadedConfig().Mode)
@@ -131,14 +142,15 @@ func TestCookieParserAllFormats(t *testing.T) {
 		t.Fatalf("cookie header parse failed: format=%q count=%d err=%v hdr=%q", format, count, err, hdr)
 	}
 
-	// 3a. JSON array (EditThisCookie / Cookie-Editor) with domain filtering
+	// 3a. JSON array (EditThisCookie / Cookie-Editor / Chrome extension .google TLD) with domain filtering
 	jsonArr := `[
-		{"name":"__Secure-1PSID","value":"` + fakePSID + `","domain":".google.com"},
+		{"name":"__Secure-1PSID","value":"OLD_COM_VAL","domain":".google.com"},
+		{"name":"__Secure-1PSID","value":"` + fakePSID + `","domain":".google"},
 		{"name":"SID","value":"` + fakeSID + `","domain":"playground.google"},
 		{"name":"UNRELATED","value":"dropme","domain":".example.com"}
 	]`
 	hdr, format, count, err = parseCookieInput(jsonArr)
-	if err != nil || format != "json" || count != 2 || strings.Contains(hdr, "UNRELATED") {
+	if err != nil || format != "json" || count != 2 || strings.Contains(hdr, "UNRELATED") || !strings.Contains(hdr, "__Secure-1PSID="+fakePSID) {
 		t.Fatalf("json array parse failed: format=%q count=%d err=%v hdr=%q", format, count, err, hdr)
 	}
 
@@ -262,13 +274,14 @@ func TestManagementRoutesAndSecretMasking(t *testing.T) {
 	}
 	globalAccounts.mu.Unlock()
 	t.Cleanup(func() {
+		globalSyncBridge.Stop()
 		globalAccounts.mu.Lock()
 		globalAccounts.loaded = false
 		globalAccounts.accounts = nil
 		globalAccounts.mu.Unlock()
 	})
 
-	// 1. management.register includes v2.0.0 routes and /panel
+	// 1. management.register includes v2.1.0 routes and /panel
 	raw, err := handleMethod("management.register", nil)
 	if err != nil {
 		t.Fatalf("management.register error: %v", err)
@@ -288,6 +301,9 @@ func TestManagementRoutesAndSecretMasking(t *testing.T) {
 		routeSet[r.Method+" "+r.Path] = true
 	}
 	for _, required := range []string{
+		"GET /v0/management/plugins/playground/extension/info",
+		"POST /v0/management/plugins/playground/extension/export-local",
+		"GET /v0/management/plugins/playground/extension/download",
 		"POST /v0/management/plugins/playground/open-default-browser",
 		"POST /v0/management/plugins/playground/accounts/import-cookie",
 		"GET /v0/management/plugins/playground/status",
@@ -306,10 +322,20 @@ func TestManagementRoutesAndSecretMasking(t *testing.T) {
 		t.Fatalf("management.handle /panel error=%v len=%d", err, len(pRaw))
 	}
 
-	// 3. /status and /accounts MUST NOT leak raw cookies or proxy passwords
+	// Ensure sync token exists so we can assert it is NEVER leaked.
+	if err := globalSyncBridge.EnsureStarted(); err != nil {
+		t.Fatalf("EnsureStarted failed: %v", err)
+	}
+	rawSyncToken := globalSyncBridge.currentToken()
+	if len(rawSyncToken) < 32 {
+		t.Fatalf("expected persisted sync token, got %q", rawSyncToken)
+	}
+
+	// 3. /status, /accounts, and /extension/info MUST NOT leak raw cookies, proxy passwords, or sync_token
 	for _, path := range []string{
 		"/v0/management/plugins/playground/status",
 		"/v0/management/plugins/playground/accounts",
+		"/v0/management/plugins/playground/extension/info",
 	} {
 		reqBytes, _ := json.Marshal(managementHandleRequest{Method: "GET", Path: path})
 		respRaw, err := handleMethod("management.handle", reqBytes)
@@ -330,7 +356,10 @@ func TestManagementRoutesAndSecretMasking(t *testing.T) {
 		if strings.Contains(bodyStr, "hunter2password") {
 			t.Fatalf("%s leaked raw proxy password!", path)
 		}
-		if !strings.Contains(bodyStr, "__Secure-1PSID=...XYZ9") {
+		if strings.Contains(bodyStr, rawSyncToken) {
+			t.Fatalf("%s leaked raw sync_token!", path)
+		}
+		if path != "/v0/management/plugins/playground/extension/info" && !strings.Contains(bodyStr, "__Secure-1PSID=...XYZ9") {
 			t.Fatalf("%s missing masked cookie preview: %s", path, bodyStr)
 		}
 	}
@@ -352,5 +381,353 @@ func TestManagementRoutesAndSecretMasking(t *testing.T) {
 	}
 	if err := json.Unmarshal(badRaw, &badEnv); err != nil || badEnv.Result.StatusCode != 400 {
 		t.Fatalf("expected 400 for invalid cookie import, got: %s", string(badRaw))
+	}
+}
+
+func TestExtensionZipManifestAndIcon(t *testing.T) {
+	t.Setenv("PLAYGROUND_DATA_DIR", t.TempDir())
+	t.Cleanup(func() { globalSyncBridge.Stop() })
+
+	reqBytes, _ := json.Marshal(managementHandleRequest{
+		Method: "GET",
+		Path:   "/v0/management/plugins/playground/extension/download",
+	})
+	respRaw, err := handleMethod("management.handle", reqBytes)
+	if err != nil {
+		t.Fatalf("extension/download error: %v", err)
+	}
+	var mEnv struct {
+		OK     bool                     `json:"ok"`
+		Result managementHandleResponse `json:"result"`
+	}
+	if err := json.Unmarshal(respRaw, &mEnv); err != nil || !mEnv.OK || mEnv.Result.StatusCode != 200 {
+		t.Fatalf("unexpected extension/download response: %s", string(respRaw))
+	}
+	if ct := mEnv.Result.Headers.Get("Content-Type"); ct != "application/zip" {
+		t.Fatalf("expected Content-Type application/zip, got %q", ct)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader(mEnv.Result.Body), int64(len(mEnv.Result.Body)))
+	if err != nil {
+		t.Fatalf("invalid zip payload: %v", err)
+	}
+
+	files := make(map[string][]byte)
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatalf("open zip entry %s: %v", f.Name, err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatalf("read zip entry %s: %v", f.Name, err)
+		}
+		files[f.Name] = data
+	}
+
+	for _, name := range []string{
+		"playground-ecpa-sync-ext/manifest.json",
+		"playground-ecpa-sync-ext/config.json",
+		"playground-ecpa-sync-ext/popup.html",
+		"playground-ecpa-sync-ext/popup.js",
+		"playground-ecpa-sync-ext/icon128.png",
+	} {
+		if len(files[name]) == 0 {
+			t.Fatalf("missing or empty zip entry %q", name)
+		}
+	}
+
+	// Validate MV3 manifest.json
+	var manifest struct {
+		ManifestVersion int               `json:"manifest_version"`
+		Name            string            `json:"name"`
+		Version         string            `json:"version"`
+		Permissions     []string          `json:"permissions"`
+		HostPermissions []string          `json:"host_permissions"`
+		Icons           map[string]string `json:"icons"`
+		Action          struct {
+			DefaultPopup string `json:"default_popup"`
+		} `json:"action"`
+	}
+	if err := json.Unmarshal(files["playground-ecpa-sync-ext/manifest.json"], &manifest); err != nil {
+		t.Fatalf("manifest.json invalid: %v", err)
+	}
+	if manifest.ManifestVersion != 3 || manifest.Version != "2.1.0" || manifest.Action.DefaultPopup != "popup.html" {
+		t.Fatalf("unexpected manifest fields: %+v", manifest)
+	}
+	hostSet := make(map[string]bool)
+	for _, h := range manifest.HostPermissions {
+		hostSet[h] = true
+	}
+	for _, reqHost := range []string{"https://playground.google/*", "https://*.google/*", "http://127.0.0.1/*", "http://localhost/*"} {
+		if !hostSet[reqHost] {
+			t.Fatalf("manifest missing host_permission %q", reqHost)
+		}
+	}
+
+	// Validate config.json
+	var cfgJSON extensionConfigJSON
+	if err := json.Unmarshal(files["playground-ecpa-sync-ext/config.json"], &cfgJSON); err != nil {
+		t.Fatalf("config.json invalid: %v", err)
+	}
+	if !strings.HasPrefix(cfgJSON.SyncURL, "http://127.0.0.1:") || !strings.HasSuffix(cfgJSON.SyncURL, "/sync") {
+		t.Fatalf("unexpected sync_url: %q", cfgJSON.SyncURL)
+	}
+	if !strings.HasPrefix(cfgJSON.HealthURL, "http://127.0.0.1:") || !strings.HasSuffix(cfgJSON.HealthURL, "/health") {
+		t.Fatalf("unexpected health_url: %q", cfgJSON.HealthURL)
+	}
+	if len(cfgJSON.SyncToken) != 64 {
+		t.Fatalf("expected 64-char hex sync_token, got len=%d", len(cfgJSON.SyncToken))
+	}
+
+	// Validate MV3 CSP compliance on popup.html & popup.js
+	popupHTML := string(files["playground-ecpa-sync-ext/popup.html"])
+	if strings.Contains(strings.ToLower(popupHTML), "onclick=") {
+		t.Fatal("popup.html must not contain inline onclick handlers")
+	}
+	if !strings.Contains(popupHTML, `<script src="popup.js"></script>`) {
+		t.Fatal("popup.html missing external popup.js script reference")
+	}
+	popupJS := string(files["playground-ecpa-sync-ext/popup.js"])
+	if !strings.Contains(popupJS, "https://playground.google/") || !strings.Contains(popupJS, "chrome.cookies.getAll") {
+		t.Fatal("popup.js must query chrome.cookies.getAll for https://playground.google/")
+	}
+
+	// Validate icon128.png decodes cleanly as 128x128 PNG
+	img, err := png.Decode(bytes.NewReader(files["playground-ecpa-sync-ext/icon128.png"]))
+	if err != nil {
+		t.Fatalf("icon128.png decode failed: %v", err)
+	}
+	b := img.Bounds()
+	if b.Dx() != 128 || b.Dy() != 128 {
+		t.Fatalf("expected 128x128 icon, got %dx%d", b.Dx(), b.Dy())
+	}
+}
+
+func TestExtensionExportSyncListenerAndGamerTagDedupe(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("PLAYGROUND_DATA_DIR", dataDir)
+	currentConfig.Store(defaultPluginConfig())
+
+	origProbe := probeCookieAccountFn
+	t.Cleanup(func() {
+		probeCookieAccountFn = origProbe
+		globalSyncBridge.Stop()
+		globalAccounts.mu.Lock()
+		globalAccounts.loaded = false
+		globalAccounts.accounts = nil
+		globalAccounts.mu.Unlock()
+	})
+
+	globalAccounts.mu.Lock()
+	globalAccounts.loaded = true
+	globalAccounts.accounts = nil
+	globalAccounts.mu.Unlock()
+
+	// 1. Export local extension without opening Explorer
+	expBody, _ := json.Marshal(map[string]any{"open_folder": false})
+	expReq, _ := json.Marshal(managementHandleRequest{
+		Method: "POST",
+		Path:   "/v0/management/plugins/playground/extension/export-local",
+		Body:   expBody,
+	})
+	expRaw, err := handleMethod("management.handle", expReq)
+	if err != nil {
+		t.Fatalf("export-local error: %v", err)
+	}
+	var expEnv struct {
+		OK     bool                     `json:"ok"`
+		Result managementHandleResponse `json:"result"`
+	}
+	if err := json.Unmarshal(expRaw, &expEnv); err != nil || !expEnv.OK || expEnv.Result.StatusCode != 200 {
+		t.Fatalf("unexpected export-local response: %s", string(expRaw))
+	}
+	var expResp struct {
+		OK       bool   `json:"ok"`
+		LocalDir string `json:"local_dir"`
+		SyncURL  string `json:"sync_url"`
+		SyncPort int    `json:"sync_port"`
+		Opened   bool   `json:"opened"`
+	}
+	if err := json.Unmarshal(expEnv.Result.Body, &expResp); err != nil || !expResp.OK || expResp.Opened {
+		t.Fatalf("unexpected export-local body: %s", string(expEnv.Result.Body))
+	}
+	for _, fname := range []string{"manifest.json", "config.json", "popup.html", "popup.js", "icon128.png"} {
+		if _, err := os.Stat(filepath.Join(expResp.LocalDir, fname)); err != nil {
+			t.Fatalf("expected exported file %s: %v", fname, err)
+		}
+	}
+
+	// Read exported config.json and persisted sync_token
+	cfgBytes, err := os.ReadFile(filepath.Join(expResp.LocalDir, "config.json"))
+	if err != nil {
+		t.Fatalf("read exported config.json: %v", err)
+	}
+	var extCfg extensionConfigJSON
+	if err := json.Unmarshal(cfgBytes, &extCfg); err != nil {
+		t.Fatalf("parse exported config.json: %v", err)
+	}
+	tokBytes, err := os.ReadFile(filepath.Join(dataDir, syncTokenFileName))
+	if err != nil || strings.TrimSpace(string(tokBytes)) != extCfg.SyncToken {
+		t.Fatalf("persisted sync_token mismatch: err=%v", err)
+	}
+
+	// Verify token persists across Stop + EnsureStarted
+	globalSyncBridge.Stop()
+	if err := globalSyncBridge.EnsureStarted(); err != nil {
+		t.Fatalf("restart sync bridge failed: %v", err)
+	}
+	if got := globalSyncBridge.currentToken(); got != extCfg.SyncToken {
+		t.Fatalf("sync_token changed across restart: want %q got %q", extCfg.SyncToken, got)
+	}
+	info := extensionInfo()
+	if !info.Running || !info.LocalExported || info.SyncPort <= 0 {
+		t.Fatalf("unexpected extensionInfo after export+restart: %+v", info)
+	}
+	healthURL := fmt.Sprintf("http://127.0.0.1:%d/health", info.SyncPort)
+	syncURL := fmt.Sprintf("http://127.0.0.1:%d/sync", info.SyncPort)
+
+	// 2. OPTIONS preflight returns 204 with CORS headers
+	optReq, _ := http.NewRequest(http.MethodOptions, syncURL, nil)
+	optReq.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
+	optResp, err := http.DefaultClient.Do(optReq)
+	if err != nil {
+		t.Fatalf("OPTIONS /sync failed: %v", err)
+	}
+	_ = optResp.Body.Close()
+	if optResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 for OPTIONS, got %d", optResp.StatusCode)
+	}
+	if acao := optResp.Header.Get("Access-Control-Allow-Origin"); acao != "chrome-extension://abcdefghijklmnop" {
+		t.Fatalf("unexpected CORS Allow-Origin: %q", acao)
+	}
+
+	// 3. GET /health rejects missing/wrong token with 403 and accepts valid token with 200
+	badHealthReq, _ := http.NewRequest(http.MethodGet, healthURL, nil)
+	badHealthReq.Header.Set("X-Sync-Token", "wrong-token")
+	badHealthResp, err := http.DefaultClient.Do(badHealthReq)
+	if err != nil {
+		t.Fatalf("GET /health bad token failed: %v", err)
+	}
+	_ = badHealthResp.Body.Close()
+	if badHealthResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for invalid token on /health, got %d", badHealthResp.StatusCode)
+	}
+
+	goodHealthReq, _ := http.NewRequest(http.MethodGet, healthURL, nil)
+	goodHealthReq.Header.Set("X-Sync-Token", extCfg.SyncToken)
+	goodHealthResp, err := http.DefaultClient.Do(goodHealthReq)
+	if err != nil {
+		t.Fatalf("GET /health valid token failed: %v", err)
+	}
+	healthBody, _ := io.ReadAll(goodHealthResp.Body)
+	_ = goodHealthResp.Body.Close()
+	if goodHealthResp.StatusCode != http.StatusOK || !strings.Contains(string(healthBody), `"version":"2.1.0"`) {
+		t.Fatalf("unexpected /health response: status=%d body=%s", goodHealthResp.StatusCode, string(healthBody))
+	}
+
+	// 4. POST /sync rejects bad token with 403
+	badSyncReq, _ := http.NewRequest(http.MethodPost, syncURL, bytes.NewBufferString(`{"cookies":[]}`))
+	badSyncReq.Header.Set("Content-Type", "application/json")
+	badSyncReq.Header.Set("X-Sync-Token", "invalid")
+	badSyncResp, err := http.DefaultClient.Do(badSyncReq)
+	if err != nil {
+		t.Fatalf("POST /sync bad token failed: %v", err)
+	}
+	_ = badSyncResp.Body.Close()
+	if badSyncResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for invalid token on /sync, got %d", badSyncResp.StatusCode)
+	}
+
+	// 5. POST /sync with valid cookies & GamerTag dedupe (stubbing remote Boq probe)
+	probeTag := "PlayerAlpha"
+	probeCookieAccountFn = func(_ context.Context, _ pluginConfig, _ playgroundAccount) (*accountProbeInfo, error) {
+		return &accountProbeInfo{
+			GamerTag:        probeTag,
+			Tier:            2,
+			IsG1Subscriber:  true,
+			QuotaMicros:     250000,
+			NextRefreshTime: "2026-12-30T00:00:00Z",
+		}, nil
+	}
+
+	postSync := func(label, psidVal string) (int, string, playgroundAccount) {
+		payload, _ := json.Marshal(map[string]any{
+			"label": label,
+			"cookies": []map[string]any{
+				{"name": "__Secure-1PSID", "value": psidVal, "domain": ".google"},
+				{"name": "SID", "value": "SID_SECRET_VALUE_9999", "domain": "playground.google"},
+			},
+		})
+		req, _ := http.NewRequest(http.MethodPost, syncURL, bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Sync-Token", extCfg.SyncToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST /sync failed: %v", err)
+		}
+		rawResp, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		var parsed struct {
+			OK          bool              `json:"ok"`
+			CookieCount int               `json:"cookie_count"`
+			Verified    bool              `json:"verified"`
+			Account     playgroundAccount `json:"account"`
+		}
+		_ = json.Unmarshal(rawResp, &parsed)
+		if resp.StatusCode == http.StatusOK && (!parsed.OK || !parsed.Verified || parsed.CookieCount != 2) {
+			t.Fatalf("unexpected /sync 200 payload: %s", string(rawResp))
+		}
+		return resp.StatusCode, string(rawResp), parsed.Account
+	}
+
+	// First sync without label -> defaults label to GamerTag, never leaks raw cookies
+	code1, raw1, acc1 := postSync("", "RAW_SECRET_PSID_FIRST_1111")
+	if code1 != http.StatusOK {
+		t.Fatalf("first /sync failed: status=%d body=%s", code1, raw1)
+	}
+	if strings.Contains(raw1, "RAW_SECRET_PSID_FIRST") || strings.Contains(raw1, "SID_SECRET_VALUE") {
+		t.Fatalf("/sync leaked raw cookie value: %s", raw1)
+	}
+	if acc1.Label != "PlayerAlpha" || acc1.GamerTag != "PlayerAlpha" {
+		t.Fatalf("expected label/gamer_tag PlayerAlpha, got %+v", acc1)
+	}
+
+	// Second sync with same GamerTag (different case) and empty label -> updates in-place (no duplicate!)
+	probeTag = "playeralpha"
+	code2, raw2, acc2 := postSync("", "RAW_SECRET_PSID_SECOND_2222")
+	if code2 != http.StatusOK {
+		t.Fatalf("second /sync failed: status=%d body=%s", code2, raw2)
+	}
+	if acc2.ID != acc1.ID {
+		t.Fatalf("expected in-place GamerTag dedupe keeping ID %q, got %q", acc1.ID, acc2.ID)
+	}
+	if list := globalAccounts.List(defaultPluginConfig()); len(list) != 1 {
+		t.Fatalf("expected 1 account after GamerTag dedupe, got %d", len(list))
+	}
+	if !strings.Contains(acc2.CookiePreview, "...2222") {
+		t.Fatalf("expected refreshed cookie preview ending in 2222, got %q", acc2.CookiePreview)
+	}
+
+	// Third sync with explicit label -> still 1 account, label updated
+	code3, raw3, acc3 := postSync("主号", "RAW_SECRET_PSID_THIRD_3333")
+	if code3 != http.StatusOK {
+		t.Fatalf("third /sync failed: status=%d body=%s", code3, raw3)
+	}
+	if acc3.ID != acc1.ID || acc3.Label != "主号" {
+		t.Fatalf("expected updated label on same ID %q, got %+v", acc1.ID, acc3)
+	}
+	if list := globalAccounts.List(defaultPluginConfig()); len(list) != 1 {
+		t.Fatalf("expected 1 account after labeled re-sync, got %d", len(list))
+	}
+
+	// 6. plugin.shutdown cleanly stops the localhost listener
+	if _, err := handleMethod("plugin.shutdown", nil); err != nil {
+		t.Fatalf("plugin.shutdown error: %v", err)
+	}
+	running, _, _ := globalSyncBridge.snapshot()
+	if running {
+		t.Fatal("expected sync bridge to stop after plugin.shutdown")
 	}
 }
