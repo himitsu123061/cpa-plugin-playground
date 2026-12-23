@@ -11,7 +11,11 @@
 - **暴露模型**：
   - `playground-helium`（1M 上下文，64K 最大输出）
   - `playground-neon`（1M 上下文，64K 最大输出）
-- **内置增强**：自适应 2D 游戏/视觉小说场景包装、护栏拒答自动静默重试、多轮对话自动复用 `gameId`、漏推送自动轮询兜底，以及 `/v0/management/plugins/playground/quota` 实时配额查询接口。
+- **内置 ECPA 左侧菜单可视化控制台（v1.1.0+）**：参考 `gemini-web2api`，在 ECPA 左侧「插件」菜单下自动注册 **「Google Playground」** 面板：
+  - 点击 **「一键启动 Chrome 登录 Playground」** 自动寻找本机 Chrome/Edge、分配空闲调试端口和独立持久化目录并弹窗登录；
+  - 实时检测每个账号的 `gamerTag`、在线状态、本周配额百分比进度条与重置时间；
+  - 支持添加多个账号自动轮询调度、关闭后一键重新拉起窗口，以及面板内直接测试 `playground-helium` / `playground-neon` 对话。
+- **内置增强**：自适应 2D 游戏/视觉小说场景包装、护栏拒答自动静默重试、多轮对话自动复用 `gameId`、漏推送自动轮询兜底。
 
 ---
 

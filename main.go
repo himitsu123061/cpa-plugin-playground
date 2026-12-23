@@ -57,6 +57,7 @@ import "C"
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,13 +70,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+//go:embed webui.html
+var webUIHTML string
+
 const (
 	abiVersion       uint32 = 1
 	schemaVersion    uint32 = 1
 	pluginIdentifier        = "playground"
 )
 
-var pluginVersion = "1.0.0"
+var pluginVersion = "1.1.0"
 
 // ---------------------------------------------------------------------------
 // Wire envelopes & CPA plugin ABI structs
@@ -203,8 +207,15 @@ type managementRoute struct {
 	Description string `json:"Description,omitempty"`
 }
 
+type resourceRoute struct {
+	Path        string `json:"Path"`
+	Menu        string `json:"Menu"`
+	Description string `json:"Description,omitempty"`
+}
+
 type managementRegisterResponse struct {
-	Routes []managementRoute `json:"routes"`
+	Routes    []managementRoute `json:"routes"`
+	Resources []resourceRoute   `json:"resources,omitempty"`
 }
 
 type managementHandleRequest struct {
@@ -389,8 +400,23 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 	case "management.register":
 		return okEnvelope(managementRegisterResponse{
 			Routes: []managementRoute{
-				{Method: "GET", Path: "/plugins/playground/status", Description: "Show Playground bridge status and config."},
-				{Method: "GET", Path: "/plugins/playground/quota", Description: "Query live Google Playground weekly quota usage."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/status", Description: "Show Playground bridge status, config, and accounts."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/quota", Description: "Query live Google Playground weekly quota usage."},
+				{Method: "GET", Path: "/v0/management/plugins/playground/accounts", Description: "List configured Playground accounts."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/login-browser", Description: "Launch isolated Chrome window to sign in to Google Playground."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/relaunch", Description: "Relaunch a managed persistent Chrome profile window."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/add", Description: "Add an existing Chrome CDP URL manually."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/refresh", Description: "Probe login status and weekly quota for accounts."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/toggle", Description: "Enable or disable a Playground account."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/accounts/delete", Description: "Remove a Playground account."},
+				{Method: "POST", Path: "/v0/management/plugins/playground/test-chat", Description: "Run a quick end-to-end Playground model test."},
+			},
+			Resources: []resourceRoute{
+				{
+					Path:        "/panel",
+					Menu:        "Google Playground",
+					Description: "Google Playground 一键 Chrome 登录、多账号轮询与实时周配额面板",
+				},
 			},
 		})
 	case "management.handle":
@@ -561,19 +587,34 @@ func handleExecute(request []byte, stream bool) ([]byte, error) {
 	return executeViaCDP(ctx, cfg, modelName, rawBody, stream)
 }
 
+func jsonMgmtResp(status int, v any) ([]byte, error) {
+	raw, _ := json.Marshal(v)
+	return okEnvelope(managementHandleResponse{
+		StatusCode: status,
+		Headers:    http.Header{"Content-Type": []string{"application/json; charset=utf-8"}},
+		Body:       raw,
+	})
+}
+
 func handleManagement(request []byte) ([]byte, error) {
 	var req managementHandleRequest
 	if err := json.Unmarshal(request, &req); err != nil {
 		return nil, &statusError{Code: "invalid_request", Msg: err.Error(), Status: 400}
 	}
 	cfg := loadedConfig()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	path := strings.TrimRight(strings.TrimSpace(req.Path), "/")
 	switch {
+	case path == "/panel" || strings.HasSuffix(path, "/panel"):
+		return okEnvelope(managementHandleResponse{
+			StatusCode: 200,
+			Headers:    http.Header{"Content-Type": []string{"text/html; charset=utf-8"}},
+			Body:       []byte(webUIHTML),
+		})
 	case strings.HasSuffix(path, "/plugins/playground/status"):
-		payload, _ := json.Marshal(map[string]any{
+		return jsonMgmtResp(200, map[string]any{
 			"plugin":             pluginIdentifier,
 			"version":            pluginVersion,
 			"mode":               cfg.Mode,
@@ -582,11 +623,106 @@ func handleManagement(request []byte) ([]byte, error) {
 			"auto_game_framing":  cfg.AutoGameFraming,
 			"auto_retry_refusal": cfg.AutoRetryRefusal,
 			"models":             []string{"playground-helium", "playground-neon"},
+			"accounts":           globalAccounts.List(cfg),
 		})
-		return okEnvelope(managementHandleResponse{
-			StatusCode: 200,
-			Headers:    http.Header{"Content-Type": []string{"application/json"}},
-			Body:       payload,
+	case strings.HasSuffix(path, "/plugins/playground/accounts"):
+		return jsonMgmtResp(200, map[string]any{
+			"ok":       true,
+			"accounts": globalAccounts.List(cfg),
+		})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/login-browser"):
+		var body struct {
+			Label string `json:"label"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		acc, err := globalAccounts.LaunchNewBrowserLogin(cfg, body.Label)
+		if err != nil {
+			return jsonMgmtResp(500, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true, "account": acc})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/relaunch"):
+		var body struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		acc, err := globalAccounts.RelaunchManagedBrowser(cfg, body.ID)
+		if err != nil {
+			return jsonMgmtResp(500, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true, "account": acc})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/add"):
+		var body struct {
+			Label  string `json:"label"`
+			CDPURL string `json:"cdp_url"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		acc, err := globalAccounts.AddManual(cfg, body.Label, body.CDPURL)
+		if err != nil {
+			return jsonMgmtResp(400, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true, "account": acc})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/refresh"):
+		var body struct {
+			ID  string `json:"id"`
+			All bool   `json:"all"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		if body.All || body.ID == "" {
+			list := globalAccounts.RefreshAll(ctx, cfg)
+			return jsonMgmtResp(200, map[string]any{"ok": true, "accounts": list})
+		}
+		acc, err := globalAccounts.RefreshAccount(ctx, cfg, body.ID)
+		if err != nil {
+			return jsonMgmtResp(404, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true, "account": acc})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/toggle"):
+		var body struct {
+			ID      string `json:"id"`
+			Enabled bool   `json:"enabled"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		acc, err := globalAccounts.Toggle(cfg, body.ID, body.Enabled)
+		if err != nil {
+			return jsonMgmtResp(404, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true, "account": acc})
+	case strings.HasSuffix(path, "/plugins/playground/accounts/delete"):
+		var body struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		if err := globalAccounts.Delete(cfg, body.ID); err != nil {
+			return jsonMgmtResp(404, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{"ok": true})
+	case strings.HasSuffix(path, "/plugins/playground/test-chat"):
+		var body struct {
+			Model  string `json:"model"`
+			Prompt string `json:"prompt"`
+		}
+		_ = json.Unmarshal(req.Body, &body)
+		if strings.TrimSpace(body.Model) == "" {
+			body.Model = "playground-helium"
+		}
+		if strings.TrimSpace(body.Prompt) == "" {
+			body.Prompt = "用两句话介绍 2D 游戏的空间哈希网格。"
+		}
+		start := time.Now()
+		res, err := globalEngine.Chat(ctx, cfg, body.Model, openAIChatRequest{
+			Model:      body.Model,
+			NewSession: true,
+			Messages:   []openAIMessage{{Role: "user", Content: body.Prompt}},
+		})
+		if err != nil {
+			return jsonMgmtResp(502, map[string]any{"ok": false, "error": err.Error()})
+		}
+		return jsonMgmtResp(200, map[string]any{
+			"ok":         true,
+			"account":    res.Account,
+			"game_id":    res.GameID,
+			"content":    res.Content,
+			"elapsed_ms": time.Since(start).Milliseconds(),
 		})
 	case strings.HasSuffix(path, "/plugins/playground/quota"):
 		var body []byte
@@ -597,12 +733,7 @@ func handleManagement(request []byte) ([]byte, error) {
 			body, err = globalEngine.GetQuota(ctx, cfg)
 		}
 		if err != nil {
-			errBody, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
-			return okEnvelope(managementHandleResponse{
-				StatusCode: 502,
-				Headers:    http.Header{"Content-Type": []string{"application/json"}},
-				Body:       errBody,
-			})
+			return jsonMgmtResp(502, map[string]any{"ok": false, "error": err.Error()})
 		}
 		return okEnvelope(managementHandleResponse{
 			StatusCode: 200,
@@ -610,11 +741,7 @@ func handleManagement(request []byte) ([]byte, error) {
 			Body:       body,
 		})
 	default:
-		return okEnvelope(managementHandleResponse{
-			StatusCode: 404,
-			Headers:    http.Header{"Content-Type": []string{"application/json"}},
-			Body:       []byte(`{"error":"route not found"}`),
-		})
+		return jsonMgmtResp(404, map[string]any{"error": "route not found: " + path})
 	}
 }
 

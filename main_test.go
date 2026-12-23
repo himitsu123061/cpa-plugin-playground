@@ -76,3 +76,28 @@ func TestRefusalDetectionAndFraming(t *testing.T) {
 		t.Fatal("compiled prompt should not be empty")
 	}
 }
+
+func TestManagementRegisterAndPanel(t *testing.T) {
+	raw, err := handleMethod("management.register", nil)
+	if err != nil {
+		t.Fatalf("management.register error: %v", err)
+	}
+	var env struct {
+		OK     bool                       `json:"ok"`
+		Result managementRegisterResponse `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil || !env.OK {
+		t.Fatalf("invalid management.register response: %s", string(raw))
+	}
+	if len(env.Result.Resources) != 1 || env.Result.Resources[0].Path != "/panel" {
+		t.Fatalf("expected /panel resource route, got: %+v", env.Result.Resources)
+	}
+	panelReq, _ := json.Marshal(managementHandleRequest{Method: "GET", Path: "/panel"})
+	pRaw, err := handleMethod("management.handle", panelReq)
+	if err != nil {
+		t.Fatalf("management.handle /panel error: %v", err)
+	}
+	if len(pRaw) < 1000 {
+		t.Fatalf("expected embedded HTML panel, got len=%d", len(pRaw))
+	}
+}

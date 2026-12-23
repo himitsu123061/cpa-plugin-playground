@@ -6,7 +6,7 @@
       "name": "Google Playground Provider",
       "description": "Native CPA/ECPA provider plugin for Google Playground (playground-helium & playground-neon) via direct Chrome CDP iframeBridge RPC or upstream HTTP bridge.",
       "author": "himitsu123061",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "repository": "https://github.com/himitsu123061/cpa-plugin-playground",
       "homepage": "https://github.com/himitsu123061/cpa-plugin-playground",
       "license": "MIT",

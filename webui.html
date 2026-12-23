@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Google Playground 插件控制台 · CLIProxyAPI</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --card: rgba(19, 27, 46, 0.82);
+    --card-sub: rgba(15, 23, 42, 0.7);
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --ok: #10b981;
+    --warn: #f59e0b;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 12% 8%, rgba(59,130,246,0.16), transparent 36%),
+                radial-gradient(circle at 86% 12%, rgba(16,185,129,0.12), transparent 38%),
+                var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;
+    padding: 18px 22px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; margin-bottom: 18px;
+  }
+  .title h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .title p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  input, select, textarea {
+    background: rgba(9, 14, 26, 0.78); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 11px; font-size: 13px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 8px 14px; font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: background .15s, opacity .15s;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  button.secondary { background: rgba(148, 163, 184, 0.16); color: var(--text); border: 1px solid var(--border); }
+  button.secondary:hover { background: rgba(148, 163, 184, 0.28); }
+  button.danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+  button.danger:hover { background: rgba(239, 68, 68, 0.32); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+  }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 20px; font-weight: 600; margin-top: 4px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 18px 20px; margin-bottom: 18px;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .acc-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .acc-item {
+    background: var(--card-sub); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  }
+  .acc-info { flex: 1; min-width: 260px; }
+  .acc-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 500;
+  }
+  .badge.ready { background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.35); }
+  .badge.waiting { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid rgba(245,158,11,0.35); }
+  .badge.offline { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 5px; line-height: 1.6; }
+  .bar-bg {
+    width: 220px; height: 7px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; margin-top: 6px;
+  }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #10b981, #3b82f6); width: 0%; transition: width .3s; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; max-width: 420px;
+    background: #1e293b; color: #f8fafc; border: 1px solid var(--border);
+    padding: 12px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 99;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+  pre.out {
+    background: rgba(9, 14, 26, 0.82); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; font-size: 12px; color: #e2e8f0; white-space: pre-wrap; word-break: break-word;
+    margin: 10px 0 0; max-height: 280px; overflow: auto;
+  }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="title">
+      <h1>Google Playground 插件控制台</h1>
+      <p>一键启动本机 Chrome 登录 Google Playground · 多账号轮询调度 · 实时周配额监控（1M 上下文）</p>
+    </div>
+    <div class="toolbar">
+      <input id="mgmtKey" type="password" placeholder="ECPA 管理密钥（自动读取）" style="width:210px">
+      <button class="secondary" onclick="saveKey()">保存密钥</button>
+      <button onclick="refreshAll()">刷新状态与配额</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="stat"><div class="k">运行模式</div><div class="v" id="stMode">-</div></div>
+    <div class="stat"><div class="k">在线可用账号</div><div class="v" id="stOnline">0 / 0</div></div>
+    <div class="stat"><div class="k">已注册模型</div><div class="v" id="stModels" style="font-size:15px">playground-helium, playground-neon</div></div>
+    <div class="stat"><div class="k">插件版本</div><div class="v" id="stVer">-</div></div>
+  </div>
+
+  <div class="card">
+    <h2>一键 Chrome 登录 / 添加账号</h2>
+    <div class="row">
+      <input id="newLabel" type="text" placeholder="账号备注名（可选，如：主号 / 小号2）" style="width:240px">
+      <button id="btnLaunch" onclick="launchChromeLogin()">一键启动 Chrome 登录 Playground</button>
+      <span style="color:var(--muted);font-size:12px">或接入已有调试端口：</span>
+      <input id="manualUrl" type="text" placeholder="http://127.0.0.1:9222" style="width:190px">
+      <button class="secondary" onclick="addManualAccount()">添加 CDP 地址</button>
+    </div>
+    <div class="hint">
+      点击「一键启动 Chrome 登录 Playground」会自动分配空闲端口和独立数据目录并弹出 Chrome；在弹出窗口中登录 Google 账号并看到 Playground 创作界面后，点「刷新状态与配额」即可显示在线，登录态永久保存，窗口最小化挂后台即可。
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:4px">
+      <h2 style="margin:0">已配置账号与实时周配额</h2>
+      <button class="secondary" onclick="refreshAll()">全部检测</button>
+    </div>
+    <div id="accList" class="acc-list">
+      <div class="hint">正在加载账号列表...</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>在线连通性测试</h2>
+    <div class="row">
+      <select id="testModel">
+        <option value="playground-helium">playground-helium</option>
+        <option value="playground-neon">playground-neon</option>
+      </select>
+      <input id="testPrompt" type="text" value="用两句话介绍一下空间哈希网格在 2D 弹幕游戏里的作用。" style="flex:1;min-width:260px">
+      <button id="btnTest" onclick="runTestChat()">发送测试</button>
+    </div>
+    <pre id="testOut" class="out" style="display:none"></pre>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const API_PREFIX = '/v0/management/plugins/playground';
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 4000);
+}
+
+function getMgmtKey() {
+  const input = document.getElementById('mgmtKey');
+  if (input.value.trim()) return input.value.trim();
+  const params = new URLSearchParams(window.location.search);
+  const urlKey = params.get('key') || params.get('management_key') || params.get('token');
+  if (urlKey && urlKey.trim()) {
+    input.value = urlKey.trim();
+    try { localStorage.setItem('cpa_playground_key', urlKey.trim()); } catch (_) {}
+    return urlKey.trim();
+  }
+  const candidates = [
+    'cpa_playground_key', 'management_key', 'cpa-management-key', 'secret-key',
+    'secretKey', 'managementKey', 'cpa_gemini_web2api_key', 'apiKey', 'token'
+  ];
+  const stores = [localStorage, sessionStorage];
+  try {
+    if (window.parent && window.parent !== window && window.parent.location.origin === window.location.origin) {
+      if (window.parent.localStorage) stores.push(window.parent.localStorage);
+      if (window.parent.sessionStorage) stores.push(window.parent.sessionStorage);
+    }
+  } catch (_) {}
+  for (const st of stores) {
+    for (const k of candidates) {
+      try {
+        const v = st.getItem(k);
+        if (v && v.trim()) {
+          input.value = v.trim();
+          return v.trim();
+        }
+      } catch (_) {}
+    }
+  }
+  return '';
+}
+
+function saveKey() {
+  const v = document.getElementById('mgmtKey').value.trim();
+  try { localStorage.setItem('cpa_playground_key', v); } catch (_) {}
+  showToast('管理密钥已保存');
+  loadStatus();
+}
+
+async function apiCall(path, method = 'GET', body = null) {
+  const headers = { 'Content-Type': 'application/json' };
+  const key = getMgmtKey();
+  if (key) {
+    headers['Authorization'] = 'Bearer ' + key;
+    headers['X-Management-Key'] = key;
+  }
+  const opts = { method, headers };
+  if (body !== null) opts.body = JSON.stringify(body);
+  const resp = await fetch(API_PREFIX + path, opts);
+  const text = await resp.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch (_) { data = { raw: text }; }
+  if (!resp.ok) {
+    throw new Error((data && (data.error || data.message)) || ('HTTP ' + resp.status));
+  }
+  return data;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function renderAccounts(list) {
+  const box = document.getElementById('accList');
+  if (!list || list.length === 0) {
+    box.innerHTML = '<div class="hint">暂无账号，请点击上方「一键启动 Chrome 登录 Playground」添加。</div>';
+    document.getElementById('stOnline').textContent = '0 / 0';
+    return;
+  }
+  const readyCount = list.filter(a => a.enabled && a.status === 'ready').length;
+  document.getElementById('stOnline').textContent = `${readyCount} / ${list.length}`;
+
+  box.innerHTML = list.map(a => {
+    const badgeCls = a.status === 'ready' ? 'ready' : (a.status === 'offline' ? 'offline' : 'waiting');
+    const badgeTxt = a.status === 'ready' ? '已登录在线' : (a.status === 'offline' ? '浏览器未启动' : '等待登录');
+    const pctNum = Math.min(100, Math.max(0, (Number(a.quota_micros || 0) / 1000000)));
+    const pctStr = a.quota_percent || (pctNum.toFixed(4) + '%');
+    const gamer = a.gamer_tag ? `账号：<b>${esc(a.gamer_tag)}</b> · ` : '';
+    const sub = a.is_g1_subscriber ? `G1 Tier ${a.tier || 1} · ` : '';
+    const refresh = a.next_refresh_time ? `重置：${esc(a.next_refresh_time.replace('T', ' ').slice(0, 19))} UTC` : '';
+    const errLine = a.last_error ? `<div style="color:#fca5a5;margin-top:3px">提示：${esc(a.last_error)}</div>` : '';
+    return `
+      <div class="acc-item">
+        <div class="acc-info">
+          <div class="acc-title">
+            <span>${esc(a.label || a.id)}</span>
+            <span class="badge ${badgeCls}">${badgeTxt}</span>
+            ${a.enabled ? '' : '<span class="badge offline">已禁用</span>'}
+          </div>
+          <div class="meta">
+            ${gamer}${sub}CDP: <code>${esc(a.cdp_url)}</code> ${refresh ? ' · ' + refresh : ''}
+            <div>本周已用配额：<b>${esc(pctStr)}</b>（${Number(a.quota_micros || 0).toLocaleString()} / 100,000,000 micros）</div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${Math.max(pctNum, pctNum > 0 ? 1 : 0)}%"></div></div>
+            ${errLine}
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="secondary" onclick="refreshOne('${esc(a.id)}')">刷新</button>
+          ${a.managed ? `<button class="secondary" onclick="relaunchOne('${esc(a.id)}')">启动窗口</button>` : ''}
+          <button class="secondary" onclick="toggleOne('${esc(a.id)}', ${!a.enabled})">${a.enabled ? '禁用' : '启用'}</button>
+          <button class="danger" onclick="deleteOne('${esc(a.id)}')">删除</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function loadStatus() {
+  try {
+    const st = await apiCall('/status');
+    document.getElementById('stMode').textContent = (st.mode || 'cdp').toUpperCase();
+    document.getElementById('stVer').textContent = 'v' + (st.version || '1.1.0');
+    renderAccounts(st.accounts || []);
+  } catch (e) {
+    showToast('加载状态失败：' + e.message);
+  }
+}
+
+async function refreshAll() {
+  try {
+    showToast('正在检测所有账号登录态与实时配额...');
+    const res = await apiCall('/accounts/refresh', 'POST', { all: true });
+    renderAccounts(res.accounts || []);
+    showToast('刷新完成');
+  } catch (e) {
+    showToast('刷新失败：' + e.message);
+  }
+}
+
+async function refreshOne(id) {
+  try {
+    await apiCall('/accounts/refresh', 'POST', { id });
+    await loadStatus();
+    showToast('已刷新账号状态');
+  } catch (e) {
+    showToast('刷新失败：' + e.message);
+  }
+}
+
+async function launchChromeLogin() {
+  const btn = document.getElementById('btnLaunch');
+  btn.disabled = true;
+  try {
+    const label = document.getElementById('newLabel').value.trim();
+    const res = await apiCall('/accounts/login-browser', 'POST', { label });
+    document.getElementById('newLabel').value = '';
+    showToast('已弹出独立 Chrome 窗口（端口 ' + (res.account.port || '') + '），请完成 Google 登录并点击刷新');
+    await loadStatus();
+  } catch (e) {
+    showToast('启动失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function relaunchOne(id) {
+  try {
+    await apiCall('/accounts/relaunch', 'POST', { id });
+    showToast('已重新拉起该账号的持久化 Chrome 窗口');
+    setTimeout(() => refreshOne(id), 4000);
+  } catch (e) {
+    showToast('拉起失败：' + e.message);
+  }
+}
+
+async function addManualAccount() {
+  const url = document.getElementById('manualUrl').value.trim();
+  const label = document.getElementById('newLabel').value.trim();
+  if (!url) { showToast('请先输入 CDP 地址，例如 http://127.0.0.1:9222'); return; }
+  try {
+    await apiCall('/accounts/add', 'POST', { label, cdp_url: url });
+    document.getElementById('manualUrl').value = '';
+    document.getElementById('newLabel').value = '';
+    showToast('已添加 CDP 会话，正在检测...');
+    await refreshAll();
+  } catch (e) {
+    showToast('添加失败：' + e.message);
+  }
+}
+
+async function toggleOne(id, enabled) {
+  try {
+    await apiCall('/accounts/toggle', 'POST', { id, enabled });
+    await loadStatus();
+  } catch (e) {
+    showToast('操作失败：' + e.message);
+  }
+}
+
+async function deleteOne(id) {
+  try {
+    await apiCall('/accounts/delete', 'POST', { id });
+    await loadStatus();
+    showToast('已移除账号');
+  } catch (e) {
+    showToast('删除失败：' + e.message);
+  }
+}
+
+async function runTestChat() {
+  const btn = document.getElementById('btnTest');
+  const out = document.getElementById('testOut');
+  btn.disabled = true;
+  out.style.display = 'block';
+  out.textContent = '正在调用 Playground 模型，通常需要 8-20 秒...';
+  try {
+    const model = document.getElementById('testModel').value;
+    const prompt = document.getElementById('testPrompt').value.trim();
+    const res = await apiCall('/test-chat', 'POST', { model, prompt });
+    out.textContent = `[模型: ${model} | 账号: ${res.account || '-'} | 耗时: ${res.elapsed_ms}ms]\n\n${res.content || ''}`;
+  } catch (e) {
+    out.textContent = '测试失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+getMgmtKey();
+loadStatus();
+</script>
+</body>
+</html>

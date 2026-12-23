@@ -606,10 +606,76 @@ func (e *playgroundEngine) evalJSON(ctx context.Context, conn *cdpConn, ctxID in
 	return res.Result.Value, nil
 }
 
-func (e *playgroundEngine) GetQuota(ctx context.Context, cfg pluginConfig) ([]byte, error) {
+type accountProbeInfo struct {
+	GamerTag        string `json:"gamer_tag"`
+	IsG1Subscriber  bool   `json:"is_g1_subscriber"`
+	Tier            int    `json:"tier"`
+	QuotaMicros     int64  `json:"quota_micros"`
+	NextRefreshTime string `json:"next_refresh_time"`
+}
+
+func (e *playgroundEngine) ProbeAccount(ctx context.Context, cdpURL string) (*accountProbeInfo, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	conn, ctxID, err := e.openGamegenContext(ctx, cfg.CDPURL)
+	conn, ctxID, err := e.openGamegenContext(ctx, cdpURL)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	js := `(async () => {
+		const callRpc = (type, payload, timeoutMs = 15000) => new Promise((resolve, reject) => {
+			const messageId = 'cpa-p-' + Math.random().toString(36).slice(2) + '-' + Date.now();
+			const timer = setTimeout(() => { window.removeEventListener('message', onMsg); reject(new Error('timeout ' + type)); }, timeoutMs);
+			function onMsg(ev) {
+				const d = ev.data;
+				if (d && d.messageId === messageId && d.type === undefined) {
+					clearTimeout(timer);
+					window.removeEventListener('message', onMsg);
+					if (d.success) resolve(d.payload);
+					else reject(new Error(d.error || ('RPC failed: ' + type)));
+				}
+			}
+			window.addEventListener('message', onMsg);
+			window.parent.postMessage({ messageId, type, payload }, 'https://playground.google');
+		});
+		const info = await callRpc('GetG1UserInfoUi', {});
+		let gamerTag = '';
+		try {
+			const games = await callRpc('ListCreatedGamesUi', { pageSize: 1 });
+			gamerTag = (games && games.authorInfo && games.authorInfo.gamerTag) ? String(games.authorInfo.gamerTag) : '';
+		} catch (_) {}
+		const ui = (info && info.userInfo) || {};
+		const qs = ui.quotaSummary || {};
+		return {
+			gamer_tag: gamerTag,
+			is_g1_subscriber: Boolean(ui.isG1Subscriber),
+			tier: Number(ui.tier || 0),
+			quota_micros: Number(qs.quotaConsumedPercentMicros || 0),
+			next_refresh_time: String(qs.nextRefreshTime || '')
+		};
+	})()`
+
+	val, err := e.evalJSON(ctx, conn, ctxID, js)
+	if err != nil {
+		return nil, err
+	}
+	var out accountProbeInfo
+	if err := json.Unmarshal(val, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (e *playgroundEngine) GetQuota(ctx context.Context, cfg pluginConfig) ([]byte, error) {
+	candidates := globalAccounts.ActiveCandidates(cfg)
+	cdpURL := cfg.CDPURL
+	if len(candidates) > 0 {
+		cdpURL = candidates[0].CDPURL
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	conn, ctxID, err := e.openGamegenContext(ctx, cdpURL)
 	if err != nil {
 		return nil, err
 	}
@@ -644,6 +710,7 @@ func (e *playgroundEngine) GetQuota(ctx context.Context, cfg pluginConfig) ([]by
 
 type cdpTurnResult struct {
 	OK          bool   `json:"ok"`
+	Account     string `json:"account,omitempty"`
 	GameID      string `json:"game_id"`
 	RequestID   string `json:"request_id"`
 	Content     string `json:"content"`
@@ -905,15 +972,37 @@ func (e *playgroundEngine) Chat(ctx context.Context, cfg pluginConfig, modelName
 		return nil, &statusError{Code: "invalid_request", Msg: "empty prompt", Status: 400}
 	}
 
-	conn, ctxID, err := e.openGamegenContext(ctx, cfg.CDPURL)
-	if err != nil {
-		return nil, &statusError{Code: "cdp_error", Msg: err.Error(), Status: 503}
+	candidates := globalAccounts.ActiveCandidates(cfg)
+	if len(candidates) == 0 {
+		return nil, &statusError{Code: "no_account", Msg: "没有可用的 Playground 账号，请在 ECPA 左侧「Google Playground」面板一键启动 Chrome 登录", Status: 503}
+	}
+
+	var conn *cdpConn
+	var ctxID int64
+	var activeAcc playgroundAccount
+	var lastConnErr error
+	for _, cand := range candidates {
+		c, id, cerr := e.openGamegenContext(ctx, cand.CDPURL)
+		if cerr == nil {
+			conn = c
+			ctxID = id
+			activeAcc = cand
+			break
+		}
+		lastConnErr = cerr
+	}
+	if conn == nil {
+		return nil, &statusError{Code: "cdp_error", Msg: lastConnErr.Error(), Status: 503}
 	}
 	defer conn.Close()
 
 	res, err := e.dispatchTurn(ctx, conn, ctxID, gameID, prompt, modelEnum, templateName, chatReq.BuildConfirmed, chatReq.SkipBrainstorm, cfg.TimeoutSeconds)
 	if err != nil {
 		return nil, &statusError{Code: "upstream_error", Msg: err.Error(), Status: 502}
+	}
+	res.Account = activeAcc.Label
+	if activeAcc.GamerTag != "" {
+		res.Account = activeAcc.GamerTag
 	}
 
 	// Auto-retry once on boilerplate 2D-game guardrail refusal
